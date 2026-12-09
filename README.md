@@ -57,6 +57,17 @@ Em `backend/`: `php artisan test`. Em `frontend/`: `npm run build` (precisa de `
 ## Produção
 
 `php artisan db:seed` cria especialidades de exemplo e o primeiro administrador, com senha aleatória mostrada uma única vez.
+
+O site está no CloudPanel (utilizador `hgbenguela-consultas`, MySQL, atrás do Cloudflare). O nginx usa o modelo `deploy/nginx.conf`; o tempo real é o serviço `consultas-hgb-reverb`, na porta 8083. Para publicar uma versão nova, na pasta do site e com esse utilizador:
+
+```
+git pull --ff-only https://github.com/davidconga12/consultas.hgbenguela.com.git main
+cd backend && composer install --no-dev -o && php artisan migrate --force && php artisan config:cache && php artisan route:cache
+cd ../frontend && npm ci && VITE_REVERB_APP_KEY=$(grep ^REVERB_APP_KEY= ../backend/.env | cut -d= -f2) npm run build && rsync -a dist/ ../backend/public/
+```
+
+Se mudar código que o Reverb usa: `systemctl restart consultas-hgb-reverb` (root).
+
 Nunca use o `DemoSeeder` em produção (o próprio recusa correr fora do ambiente local).
 
 ## Por fazer
