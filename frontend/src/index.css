@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+/* Fallback para Chromium antigo (Android TV boxes) que não reconhece 100dvh:
+   a 2ª declaração é ignorada por browsers antigos, mantendo a 1ª (100vh). */
+.h-screen-safe {
+  height: 100vh;
+  height: 100dvh;
+}
+
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(100%); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.25s ease-out;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.25s ease-out;
+}
+
+@keyframes shrink-bar {
+  from { width: 100%; }
+  to   { width: 0%; }
+}
+
+.animate-shrink-bar {
+  animation: shrink-bar linear forwards;
+}
+
+@keyframes scroll-up {
+  0%   { transform: translateY(0); }
+  100% { transform: translateY(-50%); }
+}
+
+.animate-scroll-up {
+  animation: scroll-up var(--scroll-duration, 30s) linear infinite;
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  .print-only { display: block !important; }
+  .print-avoid { break-inside: avoid; }
+  main { padding: 0 !important; }
+  .print-plain { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }   /* barras com cor no PDF */
+}
+.print-only { display: none; }
+
+/* Janelas (modais) altas num tablet: o fundo desliza e a janela fica ao
+   centro quando cabe, ou começa no topo quando não cabe — o "×" e os
+   botões nunca ficam fora do ecrã (com items-center ficavam cortados em cima). */
+.modal-overlay > * {
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+/* Painel dos familiares: no telemóvel a página desliza; do tablet para cima ocupa o ecrã fixo (TV) */
+@media (min-width: 768px) {
+  .family-shell { height: 100vh; height: 100dvh; overflow: hidden; }
+}

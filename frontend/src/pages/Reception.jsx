@@ -1,0 +1,201 @@
+import { useState, useEffect } from 'react'
+import { useAuth } from '../context/AuthContext'
+import { useConfig } from '../context/ConfigContext'
+import { useToast } from '../context/ToastContext'
+import { useConfirm } from '../hooks/useConfirm'
+import { useLive } from '../hooks/useLive'
+import { createTicket, getPatients, getTickets, ticketAction, errorMessage } from '../services/api'
+import { Button, Card, Count, Empty, ErrorBox, Field, PageTitle, Spinner, TicketRow, inputCls } from '../components/ui'
+import PatientForm from '../components/PatientForm'
+import SpecialtyFilter from '../components/SpecialtyFilter'
+import { EMPTY_PATIENT, cleanPatient } from '../utils/patient'
+import { PRIORITY_REASONS } from '../utils/triage'
+import { printTicket } from '../utils/printTicket'
+
+const about = p => [p.age !== null && `${p.age} anos`, p.phone, p.bi, p.code].filter(Boolean).join(' · ')
+
+export default function Reception() {
+  const { data: tickets, error, reload, updatedAt } = useLive(() => getTickets({ status: 'reservado,triagem,espera,chamado,consulta,faltou' }))
+  const { hospitalName, hospitalSubtitle } = useConfig()
+  const { add } = useToast()
+  const confirm = useConfirm()
+  const [filter, setFilter] = useState('')
+
+  const print = t => printTicket(t, hospitalName, hospitalSubtitle)
+  const shown = (tickets ?? []).filter(t => !filter || String(t.specialty.id) === filter)
+  const groups = [
+    ['Tiraram pela internet, por chegar', shown.filter(t => t.status === 'reservado')],
+    ['Aguardam triagem', shown.filter(t => t.status === 'triagem')],
+    ['Em espera', shown.filter(t => t.status === 'espera')],
+    ['No consultório', shown.filter(t => ['chamado', 'consulta'].includes(t.status))],
+    ['Faltaram à chamada', shown.filter(t => t.status === 'faltou')],
+  ]
+
+  async function act(t, action) {
+    if (action === 'cancel' && !(await confirm({
+      title: `Anular a senha ${t.number}?`, message: `${t.patient.name} sai da fila de ${t.specialty.name}.`,
+      confirmLabel: 'Anular senha', cancelLabel: 'Voltar', tone: 'danger',
+    }))) return
+    try {
+      await ticketAction(t.id, action)
+      add({ type: 'success', title: { cancel: `Senha ${t.number} anulada`, arrive: `${t.number}: chegada confirmada`, requeue: `${t.number} voltou à fila` }[action] })
+    } catch (err) {
+      add({ type: 'error', title: errorMessage(err) })
+    }
+    reload()
+  }
+
+  return (
+    <>
+      <PageTitle live={updatedAt}>Recepção</PageTitle>
+      <div className="grid xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] gap-5 items-start">
+        <NewTicket onCreated={t => { reload(); print(t) }} onPrint={print} />
+        <Card title="Senhas de hoje" action={<SpecialtyFilter value={filter} onChange={setFilter} />}>
+          {error && <ErrorBox>Sem ligação ao servidor. A lista pode estar desactualizada.</ErrorBox>}
+          {!tickets && !error && <Spinner />}
+          {tickets && shown.length === 0 && <Empty icon="🎫">Ainda não há senhas. Procure ou registe um paciente para tirar a primeira.</Empty>}
+          {groups.map(([title, list]) => list.length > 0 && (
+            <div key={title} className="mb-5 last:mb-0">
+              <h3 className="text-sm font-semibold text-gray-600 border-b border-gray-100 pb-2">{title}<Count>{list.length}</Count></h3>
+              <ul className="divide-y divide-gray-100">
+                {list.map(t => (
+                  <TicketRow key={t.id} ticket={t} showTriage={t.status === 'espera'} showWait={t.status !== 'reservado'}>
+                    {t.office && <span className="text-sm text-sky-800 font-medium">{t.office.name}</span>}
+                    {t.status === 'reservado'
+                      ? <Button onClick={() => act(t, 'arrive')}>Chegou</Button>
+                      : <Button tone="plain" onClick={() => print(t)} aria-label={`Imprimir a senha ${t.number}`}>Imprimir</Button>}
+                    {['reservado', 'triagem', 'espera'].includes(t.status) && <Button tone="danger" onClick={() => act(t, 'cancel')}>Anular</Button>}
+                    {t.status === 'faltou' && <Button onClick={() => act(t, 'requeue')}>Voltar à fila</Button>}
+                  </TicketRow>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </Card>
+      </div>
+    </>
+  )
+}
+
+/** Procurar (ou registar) o paciente, escolher a especialidade, tirar a senha. */
+function NewTicket({ onCreated, onPrint }) {
+  const { user } = useAuth()
+  const { specialties } = useConfig()
+  const [search, setSearch] = useState('')
+  const [found, setFound] = useState(null)
+  const [patient, setPatient] = useState(null)      // já registado
+  const [draft, setDraft] = useState(null)          // ficha nova
+  const [specialtyId, setSpecialtyId] = useState('')
+  const [priority, setPriority] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [last, setLast] = useState(null)
+
+  useEffect(() => {
+    const q = search.trim()
+    let stale = false
+    const t = setTimeout(() => {
+      if (q.length < 2) return setFound(null)
+      getPatients({ search: q })
+        .then(r => { if (!stale) setFound(r.data.data) })
+        .catch(err => { if (!stale) setError(errorMessage(err)) })
+    }, 300)
+    return () => { stale = true; clearTimeout(t) }
+  }, [search])
+
+  function reset() {
+    setSearch('')
+    setFound(null)
+    setPatient(null)
+    setDraft(null)
+    setSpecialtyId('')
+    setPriority('')
+    setError('')
+  }
+
+  async function submit(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      const { data } = await createTicket({
+        specialty_id: Number(specialtyId), priority_reason: priority || null,
+        ...(patient ? { patient_id: patient.id } : { patient: cleanPatient(draft) }),
+      })
+      setLast(data)
+      reset()
+      onCreated(data)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card title="Nova senha">
+      {last && !patient && !draft && (
+        <div className="mb-4 rounded-xl bg-sky-50 border border-sky-200 p-4 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-3xl font-black text-sky-900">{last.number}</p>
+            <p className="text-sm text-sky-900">{last.patient.name} · {last.specialty.name}</p>
+          </div>
+          <Button tone="plain" onClick={() => onPrint(last)} className="whitespace-nowrap">Reimprimir</Button>
+        </div>
+      )}
+      <ErrorBox>{error}</ErrorBox>
+
+      {!patient && !draft && (
+        <>
+          <Field label="Procurar paciente" hint="Nome, telefone, BI ou código da ficha">
+            <input type="search" className={inputCls} value={search} onChange={e => setSearch(e.target.value)} />
+          </Field>
+          {found && (
+            <ul className="mt-3 divide-y divide-gray-100 border border-gray-200 rounded-xl max-h-72 overflow-y-auto">
+              {found.map(p => (
+                <li key={p.id}>
+                  <button type="button" onClick={() => setPatient(p)} className="w-full text-left px-3 py-2.5 hover:bg-sky-50">
+                    <span className="block font-medium text-gray-900">{p.name}</span>
+                    <span className="block text-sm text-gray-600">{about(p)}</span>
+                  </button>
+                </li>
+              ))}
+              {found.length === 0 && <li className="px-3 py-3 text-sm text-gray-600">Nenhum paciente encontrado.</li>}
+            </ul>
+          )}
+          <Button tone="plain" className="w-full mt-3"
+            onClick={() => setDraft({ ...EMPTY_PATIENT, name: /\d/.test(search) ? '' : search.trim() })}>
+            Registar paciente novo
+          </Button>
+        </>
+      )}
+
+      {(patient || draft) && (
+        <form onSubmit={submit} className="space-y-4">
+          {patient
+            ? <div className="rounded-xl bg-gray-50 border border-gray-200 px-3 py-2.5">
+                <p className="font-medium text-gray-900">{patient.name}</p>
+                <p className="text-sm text-gray-600">{about(patient)}</p>
+              </div>
+            : <PatientForm value={draft} onChange={setDraft} clinical={user.role !== 'recepcao'} />}
+          <Field label="Especialidade">
+            <select required className={inputCls} value={specialtyId} onChange={e => setSpecialtyId(e.target.value)}>
+              <option value="">Escolher…</option>
+              {specialties.filter(s => s.active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Atendimento prioritário">
+            <select className={inputCls} value={priority} onChange={e => setPriority(e.target.value)}>
+              <option value="">Não</option>
+              {PRIORITY_REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <div className="flex gap-3">
+            <Button tone="plain" onClick={reset}>Cancelar</Button>
+            <Button type="submit" disabled={saving} className="flex-1">{saving ? 'A tirar a senha…' : 'Tirar senha'}</Button>
+          </div>
+        </form>
+      )}
+    </Card>
+  )
+}

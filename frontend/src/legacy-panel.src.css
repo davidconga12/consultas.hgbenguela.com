@@ -1,0 +1,37 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.h-screen-safe {
+  height: 100vh;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.animate-fade-in {
+  animation: fade-in 0.25s ease-out;
+}
+
+@keyframes shrink-bar {
+  from { width: 100%; }
+  to   { width: 0%; }
+}
+.animate-shrink-bar {
+  animation: shrink-bar linear forwards;
+}
+
+/* Chromium < 87 (TV boxes antigas) não conhece "inset": sem isto a chamada em
+   destaque (fixed inset-0) ficava sem tamanho, encolhida no canto do ecrã */
+.inset-0 {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* Painel dos familiares: no telemóvel a página desliza; do tablet para cima ocupa o ecrã fixo (TV) */
+@media (min-width: 768px) {
+  .family-shell { height: 100vh; height: 100dvh; overflow: hidden; }
+}

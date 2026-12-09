@@ -1,0 +1,264 @@
+import { useState, useEffect } from 'react'
+import { useConfig } from '../context/ConfigContext'
+import { useToast } from '../context/ToastContext'
+import { useConfirm } from '../hooks/useConfirm'
+import { deleteLogo, errorMessage, officesApi, specialtiesApi, updateSettings, uploadLogo } from '../services/api'
+import { Button, Card, Empty, ErrorBox, Field, Modal, PageTitle, Spinner, inputCls } from '../components/ui'
+import PanelPicker from '../components/PanelPicker'
+
+const checkbox = 'w-5 h-5 accent-sky-600 shrink-0'
+
+export default function Settings() {
+  const { specialties, reloadSettings } = useConfig()
+  return (
+    <>
+      <PageTitle>Configurações</PageTitle>
+      <div className="grid xl:grid-cols-2 gap-5 items-start">
+        <CrudCard title="Especialidades" api={specialtiesApi} item="especialidade" onChange={reloadSettings}
+          blank={{ name: '', code: '', avg_minutes: 15, daily_places: 30, online: true, active: true }}
+          describe={s => `Senhas ${s.code}-001 · ${s.avg_minutes} min por consulta · ${s.daily_places} consultas por dia${s.online ? '' : ' · sem senhas online'}`}
+          fields={(form, set) => (
+            <>
+              <Field label="Nome"><input required maxLength={100} className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Sigla da senha" hint="2 a 5 letras">
+                  <input required minLength={2} maxLength={5} className={inputCls} value={form.code} onChange={e => set({ code: e.target.value.toUpperCase() })} />
+                </Field>
+                <Field label="Minutos por consulta" hint="Para estimar a espera">
+                  <input required type="number" min={1} max={240} className={inputCls} value={form.avg_minutes} onChange={e => set({ avg_minutes: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Consultas por dia" hint="Serve para calcular quantas senhas se podem tirar pela internet">
+                <input required type="number" min={1} max={1000} className={inputCls} value={form.daily_places} onChange={e => set({ daily_places: e.target.value })} />
+              </Field>
+              <label className="flex items-center gap-3 text-sm min-h-[44px]">
+                <input type="checkbox" className={checkbox} checked={form.online} onChange={e => set({ online: e.target.checked })} />
+                Dar senhas pela internet
+              </label>
+            </>
+          )} />
+        <CrudCard title="Consultórios" api={officesApi} item="consultório" masculine
+          blank={{ name: '', active: true, specialties: [] }}
+          describe={o => o.specialties.map(s => s.name).join(', ') || 'Sem especialidades: não chama ninguém'}
+          toPayload={o => ({ name: o.name, active: o.active, specialty_ids: o.specialties.map(s => s.id) })}
+          fields={(form, set) => (
+            <>
+              <Field label="Nome" hint="É o que o painel mostra e diz em voz alta">
+                <input required maxLength={100} placeholder="Consultório 5" className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} />
+              </Field>
+              <fieldset>
+                <legend className="text-sm font-medium text-gray-700 mb-1">Especialidades que atende</legend>
+                {specialties.map(s => (
+                  <label key={s.id} className="flex items-center gap-3 text-sm min-h-[40px]">
+                    <input type="checkbox" className={checkbox} checked={form.specialties.some(x => x.id === s.id)}
+                      onChange={e => set({ specialties: e.target.checked ? [...form.specialties, s] : form.specialties.filter(x => x.id !== s.id) })} />
+                    {s.name}
+                  </label>
+                ))}
+              </fieldset>
+            </>
+          )} />
+        <General />
+        <div className="space-y-5">
+          <OnlineTickets />
+          <Card title="Painel da TV"><PanelPicker /></Card>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function CrudCard({ title, item, masculine, api, blank, describe, fields, toPayload = x => x, onChange }) {
+  const { add } = useToast()
+  const confirm = useConfirm()
+  const [items, setItems] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [form, setForm] = useState(null)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const load = () => api.list().then(r => { setItems(r.data); setLoadError('') }).catch(err => setLoadError(errorMessage(err)))
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = () => { load(); onChange?.() }
+  const open = value => { setError(''); setForm(value) }
+
+  async function submit(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      await (form.id ? api.update(form.id, toPayload(form)) : api.create(toPayload(form)))
+      setForm(null)
+      changed()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!(await confirm({ title: `Eliminar ${form.name}?`, confirmLabel: 'Eliminar', tone: 'danger' }))) return
+    try {
+      await api.remove(form.id)
+      add({ type: 'success', title: `${form.name}: ${masculine ? 'eliminado' : 'eliminada'}` })
+      setForm(null)
+      changed()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  return (
+    <Card title={title} action={<Button tone="plain" onClick={() => open(blank)}>Adicionar</Button>}>
+      <ErrorBox>{loadError}</ErrorBox>
+      {!items && !loadError && <Spinner />}
+      {items?.length === 0 && <Empty>Ainda não há {title.toLowerCase()}.</Empty>}
+      <ul className="divide-y divide-gray-100">
+        {items?.map(x => (
+          <li key={x.id} className="py-3 flex items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <p className={`font-medium ${x.active ? 'text-gray-900' : 'text-gray-500'}`}>{x.name}{!x.active && (masculine ? ' (desactivado)' : ' (desactivada)')}</p>
+              <p className="text-sm text-gray-600">{describe(x)}</p>
+            </div>
+            <Button tone="plain" onClick={() => open(x)}>Editar</Button>
+          </li>
+        ))}
+      </ul>
+      {form && (
+        <Modal title={`${form.id ? 'Editar' : masculine ? 'Novo' : 'Nova'} ${item}`} onClose={() => setForm(null)}>
+          <form onSubmit={submit} className="space-y-4">
+            {fields(form, patch => setForm(f => ({ ...f, ...patch })))}
+            <label className="flex items-center gap-3 text-sm min-h-[44px]">
+              <input type="checkbox" className={checkbox} checked={form.active} onChange={e => setForm(f => ({ ...f, active: e.target.checked }))} />
+              Em funcionamento
+            </label>
+            <ErrorBox>{error}</ErrorBox>
+            <div className="flex gap-3">
+              {form.id && <Button tone="danger" onClick={remove}>Eliminar</Button>}
+              <Button type="submit" disabled={saving} className="flex-1">Gravar</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </Card>
+  )
+}
+
+const GENERAL_KEYS = ['hospital_name', 'hospital_subtitle', 'call_announce_times', 'session_idle_minutes', 'panel_name_mode', 'panel_notice', 'triage_required']
+
+const ONLINE_KEYS = ['online_enabled', 'online_percent', 'online_from', 'online_until', 'online_weekends']
+
+function OnlineTickets() {
+  const { settings, setSettings } = useConfig()
+  const { add } = useToast()
+  const [edits, setEdits] = useState({})
+  const form = { ...settings, ...edits }
+  const set = patch => setEdits(e => ({ ...e, ...patch }))
+
+  async function submit(e) {
+    e.preventDefault()
+    try {
+      const { data } = await updateSettings(Object.fromEntries(ONLINE_KEYS.map(k => [k, form[k]])))
+      setSettings(data)
+      setEdits({})
+      add({ type: 'success', title: 'Senhas online gravadas' })
+    } catch (err) {
+      add({ type: 'error', title: errorMessage(err) })
+    }
+  }
+
+  return (
+    <Card title="Senhas online">
+      <form onSubmit={submit} className="space-y-4">
+        <label className="flex items-start gap-3 text-sm py-2">
+          <input type="checkbox" className={checkbox} checked={form.online_enabled} onChange={e => set({ online_enabled: e.target.checked })} />
+          <span>Deixar tirar senhas pela internet<span className="block text-xs text-gray-500">Em <a className="font-mono text-sky-700 underline" href="/senhas" target="_blank" rel="noopener noreferrer">{window.location.host}/senhas</a></span></span>
+        </label>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Abrem às"><input required type="time" className={inputCls} value={form.online_from} onChange={e => set({ online_from: e.target.value })} /></Field>
+          <Field label="Fecham às"><input required type="time" className={inputCls} value={form.online_until} onChange={e => set({ online_until: e.target.value })} /></Field>
+        </div>
+        <Field label="Parte das consultas do dia (%)" hint="O resto fica para quem vem à recepção">
+          <input required type="number" min={0} max={100} className={inputCls} value={form.online_percent} onChange={e => set({ online_percent: e.target.value })} />
+        </Field>
+        <label className="flex items-center gap-3 text-sm min-h-[44px]">
+          <input type="checkbox" className={checkbox} checked={form.online_weekends} onChange={e => set({ online_weekends: e.target.checked })} />
+          Também ao fim-de-semana
+        </label>
+        <Button type="submit">Gravar</Button>
+      </form>
+    </Card>
+  )
+}
+
+function General() {
+  const { settings, setSettings, logoUrl } = useConfig()
+  const { add } = useToast()
+  const [edits, setEdits] = useState({})          // só o que foi mudado e ainda não gravado
+  const form = { ...settings, ...edits }
+  const set = patch => setEdits(e => ({ ...e, ...patch }))
+
+  async function run(action, message) {
+    try {
+      const { data } = await action()
+      setSettings(data)
+      add({ type: 'success', title: message })
+      return true
+    } catch (err) {
+      add({ type: 'error', title: errorMessage(err) })
+      return false
+    }
+  }
+
+  async function submit(e) {
+    e.preventDefault()
+    if (await run(() => updateSettings(Object.fromEntries(GENERAL_KEYS.map(k => [k, form[k]]))), 'Configurações gravadas')) setEdits({})
+  }
+
+  function pickLogo(e) {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (file) run(() => uploadLogo(file), 'Logótipo mudado')
+  }
+
+  return (
+    <Card title="Geral">
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Nome do hospital"><input required maxLength={100} className={inputCls} value={form.hospital_name} onChange={e => set({ hospital_name: e.target.value })} /></Field>
+        <Field label="Serviço"><input maxLength={150} className={inputCls} value={form.hospital_subtitle ?? ''} onChange={e => set({ hospital_subtitle: e.target.value })} /></Field>
+        <div className="flex flex-wrap items-center gap-3">
+          <img src={logoUrl} alt="Logótipo actual" className="w-14 h-14 object-contain border border-gray-200 rounded-xl p-1" />
+          <label className="relative cursor-pointer min-h-[44px] inline-flex items-center px-4 rounded-xl text-sm font-semibold border border-gray-300 hover:bg-gray-50 focus-within:ring-2 ring-sky-400">
+            Mudar logótipo
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={pickLogo} />
+          </label>
+          {settings.logo_url && <Button tone="plain" onClick={() => run(deleteLogo, 'Logótipo retirado')}>Retirar</Button>}
+        </div>
+        <label className="flex items-start gap-3 text-sm py-2">
+          <input type="checkbox" className={checkbox} checked={form.triage_required} onChange={e => set({ triage_required: e.target.checked })} />
+          <span>Passar pela triagem antes da consulta<span className="block text-xs text-gray-500">Desligado, a senha entra logo na fila do médico.</span></span>
+        </label>
+        <Field label="Nome do paciente no painel" hint="O painel é visto por toda a sala de espera">
+          <select className={inputCls} value={form.panel_name_mode} onChange={e => set({ panel_name_mode: e.target.value })}>
+            <option value="short">Primeiro nome e inicial (Ana S.)</option>
+            <option value="none">Só a senha, sem nome</option>
+            <option value="full">Nome completo</option>
+          </select>
+        </Field>
+        <Field label="Aviso no painel">
+          <input maxLength={300} placeholder="Ex.: Hoje não há Ortopedia" className={inputCls} value={form.panel_notice ?? ''} onChange={e => set({ panel_notice: e.target.value })} />
+        </Field>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Repetições da chamada">
+            <input required type="number" min={1} max={5} className={inputCls} value={form.call_announce_times} onChange={e => set({ call_announce_times: e.target.value })} />
+          </Field>
+          <Field label="Terminar sessão parada (min)" hint="0 = nunca">
+            <input required type="number" min={0} max={720} className={inputCls} value={form.session_idle_minutes} onChange={e => set({ session_idle_minutes: e.target.value })} />
+          </Field>
+        </div>
+        <Button type="submit">Gravar</Button>
+      </form>
+    </Card>
+  )
+}

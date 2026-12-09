@@ -1,0 +1,42 @@
+# Credenciais de deploy
+.deploy.env
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Backend (Laravel)
+backend/.env
+backend/vendor/
+backend/storage/logs/*.log
+backend/storage/framework/cache/
+backend/storage/framework/sessions/
+backend/storage/framework/views/
+backend/bootstrap/cache/*.php
+backend/database/database.sqlite
+
+# Frontend (Vite/Node)
+frontend/node_modules/
+# frontend/dist/  — incluído no git para deploy directo na VPS
+frontend/.env
+frontend/.env.local
+
+# Mobile (Expo/Node)
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/.env
+mobile/.env.local
+mobile/android/
+mobile/ios/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*.apk
+gerar_pptx.py
+*.pptx
+.vscode-upload.json
