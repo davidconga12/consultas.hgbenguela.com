@@ -34,7 +34,7 @@ export default function PatientModal({ title, initial, save, onClose, onSaved })
   return (
     <Modal wide title={title} onClose={onClose}>
       <form onSubmit={submit} className="space-y-5">
-        <PatientForm value={form} onChange={setForm} clinical={clinical} />
+        <PatientForm value={form} onChange={setForm} clinical={clinical} onUse={onSaved} />
         <ErrorBox>{error}</ErrorBox>
         {similar && <DuplicateWarning patients={similar} useLabel="Abrir esta ficha" busy={saving} onUse={onSaved} onCreate={() => submit(null, true)} />}
         <div className="flex gap-3">

@@ -64,6 +64,32 @@ class BiRegistryTest extends TestCase
         $this->ask()->assertStatus(422)->assertDontSee('MARIA');
     }
 
+    public function test_the_bi_is_enough_the_name_comes_from_the_registry(): void
+    {
+        $this->agt(self::person('001234567BA012', 'JO&Atilde;O PEDRO DE MATOS'));
+        $r = $this->ask(['name' => null, 'sex' => 'M'])->assertCreated()->assertJsonPath('patient', 'João P. M.')->assertDontSee('Matos')->json();
+        $this->postJson('/api/v1/online/confirm', ['request' => $r['request'], 'code' => $r['demo_code']])->assertCreated();
+        $this->assertSame(['João Pedro de Matos', 'M'], [Patient::first()->name, Patient::first()->sex]);
+    }
+
+    public function test_the_name_is_asked_when_the_registry_cannot_give_it(): void
+    {
+        $this->agt('', 503);
+        $this->ask(['name' => null])->assertStatus(422)->assertJsonPath('need_name', true);
+        $this->ask(['name' => null, 'bi' => null, 'no_bi' => true, 'birth_date' => now()->subYears(6)->toDateString()])->assertStatus(422)->assertJsonPath('need_name', true);
+        $this->ask()->assertCreated();
+    }
+
+    public function test_a_file_with_a_shorter_name_is_the_same_person(): void
+    {
+        $this->agt(self::person('001234567BA012', 'JOÃO PEDRO MATOS'));
+        $file = Patient::create(['name' => 'João Matos', 'birth_date' => '1980-01-01', 'phone' => '923000001']);
+        $r = $this->ask(['name' => null])->assertCreated()->json();
+        $this->postJson('/api/v1/online/confirm', ['request' => $r['request'], 'code' => $r['demo_code']])->assertCreated();
+        $this->assertSame(1, Patient::count());
+        $this->assertSame('001234567BA012', $file->fresh()->bi);
+    }
+
     public function test_invented_bi_is_refused_except_for_children(): void
     {
         $this->agt('msgs:[{summary:"",detail:"NIF não encontrado"}]');
@@ -95,7 +121,7 @@ class BiRegistryTest extends TestCase
         $this->agt(self::person('001234567BA012', 'JOÃO PEDRO MATOS'));
         $this->postJson('/api/v1/bi-check', ['bi' => '001234567BA012'])->assertUnauthorized();
         Sanctum::actingAs(User::factory()->create(['role' => 'recepcao']));
-        $this->postJson('/api/v1/bi-check', ['bi' => '001234567 ba 012'])->assertOk()->assertJson(['status' => 'confirmado', 'name' => 'JOÃO PEDRO MATOS', 'patient' => null]);
+        $this->postJson('/api/v1/bi-check', ['bi' => '001234567 ba 012'])->assertOk()->assertJson(['status' => 'confirmado', 'name' => 'João Pedro Matos', 'patient' => null]);
         $p = Patient::create(['name' => 'João Matos', 'bi' => '001234567ba012']);
         $this->assertSame('confirmado', $p->bi_status);
         $this->postJson('/api/v1/bi-check', ['bi' => '001234567BA012'])->assertJsonPath('patient.id', $p->id);

@@ -51,10 +51,15 @@ class Patient extends Model
         return Str::of((string) $name)->ascii()->lower()->squish()->toString();
     }
 
-    /** Fichas que podem ser a mesma pessoa: nome igual e a mesma data de nascimento ou telefone. */
+    /** O mesmo nome, ou um deles abreviado: "Maria Silva" e "Maria João Silva". */
+    public static function sameName(string $a, string $b): bool
+    {
+        return self::plainName($a) === self::plainName($b) || BiRegistry::sameName($a, $b) || BiRegistry::sameName($b, $a);
+    }
+
+    /** Fichas que podem ser a mesma pessoa: nome igual (ou abreviado) e a mesma data de nascimento ou telefone. */
     public static function similar(array $data): Collection
     {
-        $name = self::plainName($data['name'] ?? '');
         $phone = Sms::phone($data['phone'] ?? null);
         $birth = $data['birth_date'] ?? null;
         preg_match('/^[a-z]{1,4}/i', trim((string) ($data['name'] ?? '')), $start);   // até ao 1.º acento, para a base de dados filtrar
@@ -66,7 +71,7 @@ class Patient extends Model
         return self::query()
             ->where(fn($q) => $q->when($birth, fn($q) => $q->orWhereDate('birth_date', $birth))->when($phone, fn($q) => $q->orWhere('name', 'like', ($start[0] ?? '') . '%')))
             ->get()
-            ->filter(fn(self $p) => self::plainName($p->name) === $name
+            ->filter(fn(self $p) => self::sameName($p->name, (string) ($data['name'] ?? ''))
                 // Dois BI diferentes são duas pessoas
                 && ! (Bi::parse($p->bi) && Bi::parse($data['bi'] ?? null) && Bi::parse($p->bi) !== Bi::parse($data['bi']))
                 && (($birth && $p->birth_date?->toDateString() === date('Y-m-d', strtotime($birth))) || ($phone && Sms::phone($p->phone) === $phone)))

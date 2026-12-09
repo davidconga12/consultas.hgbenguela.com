@@ -65,6 +65,14 @@ class BiRegistry
         return count($a) > 1 && $b && $a[0] === $b[0] && ! array_diff($a, $b);
     }
 
+    /** "JOÃO PEDRO DE MATOS" → "João Pedro de Matos", como se escreve numa ficha. */
+    private static function tidy(string $name): string
+    {
+        $name = mb_convert_case(preg_replace('/\s+/u', ' ', trim($name)), MB_CASE_TITLE, 'UTF-8');
+
+        return preg_replace_callback('/ (De|Da|Do|Dos|Das|E)(?= )/u', fn($m) => mb_strtolower($m[0]), $name);
+    }
+
     private static function key(string $bi): string
     {
         return 'bi|' . hash_hmac('sha256', $bi, config('app.key'));   // o número não fica à vista na cache
@@ -97,7 +105,7 @@ class BiRegistry
         // A resposta tem de ser sobre este BI
         if (preg_match('/id="taxPayerNidId"[^>]*>\s*([^<]+?)\s*</', $body, $m) && Bi::parse($m[1]) === $bi
             && preg_match('/Nome:\s*<\/label>.*?<label[^>]*>\s*([^<]+?)\s*<\/label>/s', $body, $name)) {
-            return ['status' => self::FOUND, 'name' => html_entity_decode($name[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')];
+            return ['status' => self::FOUND, 'name' => self::tidy(html_entity_decode($name[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'))];
         }
         if (preg_match('/NIF n(ã|&atilde;|\\\\u00e3)o encontrado/iu', $body)) {
             return ['status' => self::MISSING, 'name' => null];

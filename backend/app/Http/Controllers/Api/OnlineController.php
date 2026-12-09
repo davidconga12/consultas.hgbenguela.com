@@ -57,8 +57,10 @@ class OnlineController extends Controller
         $this->ensureOpen();
         $data = $request->validate([
             'specialty_id'    => ['required', Rule::exists('specialties', 'id')->where('active', true)->where('online', true)],
-            'name'            => ['required', 'string', 'max:120', 'regex:/\pL{2,}\s+\pL{2,}/u'],
+            // Com BI o nome vem da AGT; só se escreve quando ela não o dá
+            'name'            => ['nullable', 'string', 'max:120', 'regex:/\pL{2,}\s+\pL{2,}/u'],
             'birth_date'      => 'required|date|after:1900-01-01|before_or_equal:today',
+            'sex'             => 'nullable|in:F,M',
             'bi'              => 'nullable|string|max:20',
             'no_bi'           => 'boolean',
             'phone'           => 'required|string|max:20',
@@ -75,21 +77,25 @@ class OnlineController extends Controller
         abort_if(OnlineRequest::where('phone', $phone)->where('created_at', '>', now()->subHour())->count() >= self::CODES_PER_HOUR, 429,
             'Já pediu vários códigos. Espere uma hora ou dirija-se à recepção.');
 
-        if ($bi) {
-            $this->checkBi($bi, $data['name'], $phone, $birth->age < 18);
+        $typed = Str::squish($data['name'] ?? '') ?: null;
+        $name = $bi ? $this->nameFromBi($bi, $typed, $phone, $birth->age < 18) : $typed;
+        if (! $name) {
+            return response()->json(['need_name' => true, 'message' => $bi
+                ? 'Não foi possível obter o nome pelo BI. Escreva-o como está no documento.'
+                : 'Escreva o nome e o apelido do paciente.'], 422);
         }
 
         OnlineRequest::where('created_at', '<', now()->subDay())->delete();
         $code = (string) random_int(100000, 999999);
         $pending = OnlineRequest::create([
             'token' => Str::random(40), 'phone' => $phone, 'code_hash' => Hash::make($code),
-            'data' => ['phone' => $phone, 'bi' => $bi, 'birth_date' => $birth->toDateString()] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
+            'data' => ['name' => $name, 'phone' => $phone, 'bi' => $bi, 'birth_date' => $birth->toDateString()] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
         ]);
         // Sem acentos: com eles o SMS passa a metade do tamanho
         $sent = Sms::send($phone, "Hospital Geral de Benguela: o seu codigo e {$code}. Vale " . self::CODE_MINUTES . ' minutos. Nao o diga a ninguem.', 'codigo');
         abort_unless($sent, 503, 'Não foi possível enviar o SMS. Tente mais tarde ou dirija-se à recepção.');
 
-        return response()->json(['request' => $pending->token, 'phone' => $phone]
+        return response()->json(['request' => $pending->token, 'phone' => $phone, 'patient' => self::shortName($name)]
             + (Sms::simulated() ? ['demo_code' => $code] : []), 201);
     }
 
@@ -177,16 +183,26 @@ class OnlineController extends Controller
         return response()->json($this->present($ticket->fresh()));
     }
 
-    /** O BI tem de existir e ser de quem se diz. Nunca se mostra o nome que está no BI. */
-    private function checkBi(string $bi, string $name, string $phone, bool $minor): void
+    /** O nome do titular do BI, ou o que foi escrito se a AGT não o der (null: é preciso escrevê-lo). */
+    private function nameFromBi(string $bi, ?string $typed, string $phone, bool $minor): ?string
     {
         // Ninguém anda a experimentar números e nomes até acertar
         abort_unless(RateLimiter::attempt("bi-online|{$phone}", 8, fn() => true, 3600), 429, 'Demasiadas tentativas. Espere uma hora ou dirija-se à recepção.');
         $found = BiRegistry::lookup($bi);
         // Muitas crianças ainda não estão no registo da AGT
         abort_if($found['status'] === BiRegistry::MISSING && ! $minor, 422, 'Este BI não foi encontrado. Verifique o número. Se estiver certo, tire a senha na recepção.');
-        abort_if($found['status'] === BiRegistry::FOUND && ! BiRegistry::sameName($name, $found['name']), 422,
+        abort_if($typed && $found['name'] && ! BiRegistry::sameName($typed, $found['name']), 422,
             'O nome não corresponde a este BI. Escreva-o como está no documento.');
+
+        return $found['name'] ?? $typed;
+    }
+
+    /** "João Pedro Matos" → "João P. M.": chega para a pessoa ver que é ela, sem dizer a outros de quem é o BI. */
+    private static function shortName(string $name): string
+    {
+        $words = explode(' ', $name);
+
+        return implode(' ', [array_shift($words), ...array_map(fn($w) => mb_substr($w, 0, 1) . '.', array_filter($words, fn($w) => mb_strlen($w) > 3 || $w !== mb_strtolower($w)))]);
     }
 
     private function find(string $token): Ticket
@@ -237,7 +253,7 @@ class OnlineController extends Controller
     private function patient(array $data): Patient
     {
         $ask = 'Os dados não coincidem com a ficha que temos. Confirme na recepção, com o BI do paciente.';
-        $same = fn(Patient $p) => Patient::plainName($p->name) === Patient::plainName($data['name']);
+        $same = fn(Patient $p) => Patient::sameName($p->name, $data['name']);
 
         if ($data['bi'] && ($file = Patient::where('bi', $data['bi'])->first())) {
             $ok = $file->birth_date ? $file->birth_date->toDateString() === $data['birth_date'] : $same($file);
@@ -257,7 +273,7 @@ class OnlineController extends Controller
             return $file;
         }
 
-        return Patient::create(['name' => Str::squish($data['name'])] + Arr::only($data, ['bi', 'birth_date', 'phone']));
+        return Patient::create(['name' => Str::squish($data['name'])] + Arr::only($data, ['bi', 'birth_date', 'sex', 'phone']));
     }
 
     private function ensureOpen(): void

@@ -7,9 +7,11 @@ import { useLive } from '../hooks/useLive'
 import { createTicket, getPatients, getTickets, markBiSeen, ticketAction, errorMessage } from '../services/api'
 import { Button, Card, Count, Empty, ErrorBox, Field, PageTitle, Spinner, TicketRow, inputCls } from '../components/ui'
 import DuplicateWarning from '../components/DuplicateWarning'
+import ScanCard from '../components/CardScanner'
 import PatientForm from '../components/PatientForm'
 import SpecialtyFilter from '../components/SpecialtyFilter'
 import { EMPTY_PATIENT, cleanPatient } from '../utils/patient'
+import { parseCard } from '../utils/bi'
 import { PRIORITY_REASONS } from '../utils/triage'
 import { printTicket } from '../utils/printTicket'
 
@@ -94,6 +96,7 @@ function NewTicket({ onCreated, onPrint }) {
   const { user } = useAuth()
   const { specialties } = useConfig()
   const [search, setSearch] = useState('')
+  const [scanned, setScanned] = useState(null)      // cartão lido com a câmara
   const [found, setFound] = useState(null)
   const [patient, setPatient] = useState(null)      // já registado
   const [draft, setDraft] = useState(null)          // ficha nova
@@ -106,19 +109,27 @@ function NewTicket({ onCreated, onPrint }) {
   const confirm = useConfirm()
 
   useEffect(() => {
-    const q = search.trim()
+    const typed = parseCard(search)         // BI escrito, ou cartão lido com um leitor USB
+    const card = typed && typed.bi === scanned?.bi ? scanned : typed
+    const q = card?.bi ?? search.trim()
     let stale = false
     const t = setTimeout(() => {
       if (q.length < 2) return setFound(null)
       getPatients({ search: q })
-        .then(r => { if (!stale) setFound(r.data.data) })
+        .then(r => {
+          if (stale) return
+          // BI sem ficha: passa logo ao registo, que se preenche sozinho
+          if (card && r.data.data.length === 0) setDraft({ ...EMPTY_PATIENT, ...card })
+          else setFound(r.data.data)
+        })
         .catch(err => { if (!stale) setError(errorMessage(err)) })
     }, 300)
     return () => { stale = true; clearTimeout(t) }
-  }, [search])
+  }, [search, scanned])
 
   function reset() {
     setSearch('')
+    setScanned(null)
     setFound(null)
     setPatient(null)
     setDraft(null)
@@ -169,9 +180,11 @@ function NewTicket({ onCreated, onPrint }) {
 
       {!patient && !draft && (
         <>
-          <Field label="Procurar paciente" hint="Nome, telefone, BI ou código da ficha">
-            <input type="search" className={inputCls} value={search} onChange={e => setSearch(e.target.value)} />
+          <Field label="N.º do BI, nome ou telefone" hint="Com o BI, um paciente novo fica logo com o nome preenchido">
+            <input type="search" autoComplete="off" className={inputCls} value={search} onChange={e => setSearch(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') setSearch(s => `${s} `) }} />
           </Field>
+          <ScanCard className="w-full mt-3" onRead={card => { setScanned(card); setSearch(card.bi) }} />
           {found && (
             <ul className="mt-3 divide-y divide-gray-100 border border-gray-200 rounded-xl max-h-72 overflow-y-auto">
               {found.map(p => (
@@ -199,7 +212,8 @@ function NewTicket({ onCreated, onPrint }) {
                 <p className="font-medium text-gray-900">{patient.name}</p>
                 <p className="text-sm text-gray-600">{about(patient)}</p>
               </div>
-            : <PatientForm value={draft} onChange={setDraft} clinical={user.role !== 'recepcao'} />}
+            : <PatientForm value={draft} onChange={setDraft} clinical={user.role !== 'recepcao'}
+                onUse={p => { setPatient(p); setDraft(null); setSimilar(null) }} />}
           <Field label="Especialidade">
             <select required className={inputCls} value={specialtyId} onChange={e => setSpecialtyId(e.target.value)}>
               <option value="">Escolher…</option>
