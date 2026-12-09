@@ -266,7 +266,7 @@ export default function Login() {
           )}
         </div>
         <p className="text-center mt-5">
-          <Link to="/senhas" className="inline-flex items-center min-h-[44px] px-4 text-sm font-semibold text-white underline underline-offset-4">É paciente? Tire a sua senha aqui</Link>
+          <Link to="/senhas" className="inline-flex items-center min-h-[44px] px-4 text-sm font-semibold text-white underline underline-offset-4">É paciente? Tire a senha ou marque consulta</Link>
         </p>
       </div>
     </div>

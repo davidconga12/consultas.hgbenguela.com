@@ -7,6 +7,8 @@ import { useLive } from '../hooks/useLive'
 import { useMyOffice } from '../hooks/useMyOffice'
 import { callNext, getTickets, ticketAction, errorMessage } from '../services/api'
 import { Button, Card, Empty, ErrorBox, Field, PageTitle, Spinner, TicketRow, TriageBadge, inputCls } from '../components/ui'
+import { SpecialtyDays } from '../components/DayPicker'
+import { longDay } from '../utils/days'
 
 export default function Consultation() {
   const { office } = useMyOffice()
@@ -103,6 +105,7 @@ function Current({ ticket: t, busy, run, onAbsent }) {
   const [notes, setNotes] = useDraft(`notes_${t.id}`)
   const [outcome, setOutcome] = useState('alta')
   const [refer, setRefer] = useState('')
+  const [returnDay, setReturnDay] = useState(null)
   const called = t.status === 'chamado'
 
   function finish(e) {
@@ -111,10 +114,11 @@ function Current({ ticket: t, busy, run, onAbsent }) {
       const res = await ticketAction(t.id, 'finish', {
         outcome, clinical_notes: notes.trim() || null,
         refer_specialty_id: outcome === 'encaminhado' ? Number(refer) : null,
+        return_day: outcome === 'retorno' ? returnDay : null,
       })
       setNotes('')
       return res
-    }, d => d.referred ? `Encaminhado com a senha ${d.referred.number}` : `Consulta ${d.number} concluída`)
+    }, d => d.referred ? `Encaminhado com a senha ${d.referred.number}` : d.return ? `Nova consulta marcada para ${longDay(d.return.day)}` : `Consulta ${d.number} concluída`)
   }
 
   return (
@@ -170,6 +174,13 @@ function Current({ ticket: t, busy, run, onAbsent }) {
               </Field>
             )}
           </div>
+          {outcome === 'retorno' && (
+            <div className="max-w-md rounded-xl border border-gray-200 p-4">
+              <p className="text-sm font-semibold text-gray-800">Marcar já a próxima consulta</p>
+              <p className="text-sm text-gray-600 mb-2">{returnDay ? <>Fica para <strong>{longDay(returnDay)}</strong>. <button type="button" className="text-sky-700 font-semibold min-h-[32px]" onClick={() => setReturnDay(null)}>Não marcar</button></> : 'Se não escolher um dia, o paciente marca depois na recepção.'}</p>
+              <SpecialtyDays specialtyId={t.specialty.id} value={returnDay} onChange={setReturnDay} />
+            </div>
+          )}
           <Button type="submit" disabled={busy}>Concluir consulta</Button>
         </form>
       )}

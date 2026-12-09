@@ -2,21 +2,23 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLive } from '../hooks/useLive'
 import { confirmOnline, getOnline, requestOnline, errorMessage } from '../services/api'
+import DayPicker from '../components/DayPicker'
 import ScanCard from '../components/CardScanner'
 import PublicShell from '../components/PublicShell'
 import { Button, Card, Empty, ErrorBox, Field, Spinner, inputCls } from '../components/ui'
 import { parseBi } from '../utils/bi'
 import { PRIORITY_REASONS } from '../utils/triage'
+import { longDay, shortDay, today } from '../utils/days'
 import { myTickets, rememberTicket } from '../utils/myTickets'
 
 const big = `${inputCls} !text-base !py-3`
 
-/** /senhas — tirar uma senha para hoje a partir de casa. */
+/** /senhas — tirar senha para hoje ou marcar consulta para outro dia, a partir de casa. */
 export default function TakeTicket() {
   const navigate = useNavigate()
   const { data, error: offline } = useLive(getOnline)
   const [mine] = useState(myTickets)
-  const [form, setForm] = useState({ specialty_id: null, name: '', bi: '', no_bi: false, birth_date: '', sex: '', phone: '', priority_reason: '' })
+  const [form, setForm] = useState({ specialty_id: null, day: null, name: '', bi: '', no_bi: false, birth_date: '', sex: '', phone: '', priority_reason: '' })
   const [askName, setAskName] = useState(false)   // a AGT não deu o nome deste BI
   const [pending, setPending] = useState(null)    // código enviado, à espera
   const [code, setCode] = useState('')
@@ -25,6 +27,10 @@ export default function TakeTicket() {
   const set = key => e => setForm(f => ({ ...f, [key]: e.target.value }))
   const withName = form.no_bi || askName
   const specialty = data?.specialties.find(s => s.id === form.specialty_id)
+  const isToday = form.day === today()
+  const todayOpen = s => !data.today_closed && s.places > 0
+  const free = s => s.days.find(d => d.places > 0)
+  const go = patch => { setError(''); setForm(f => ({ ...f, ...patch })) }
 
   async function run(action) {
     setBusy(true)
@@ -52,14 +58,14 @@ export default function TakeTicket() {
   }
 
   return (
-    <PublicShell title="Tirar senha para hoje">
+    <PublicShell title="Senhas e marcações">
       {mine.length > 0 && !pending && (
         <Card>
-          <p className="font-semibold text-gray-800 mb-3">Já tem senha neste telemóvel</p>
+          <p className="font-semibold text-gray-800 mb-3">Neste telemóvel já tem</p>
           <div className="space-y-2">
             {mine.map(t => (
               <Link key={t.token} to={`/senha/${t.token}`} className="flex items-center justify-between rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 font-semibold text-sky-900">
-                <span className="text-xl font-black">{t.number}</span>Ver a senha →
+                <span className={t.number ? 'text-xl font-black' : 'font-bold'}>{t.number ?? `Consulta: ${shortDay(t.day)}`}</span>Abrir →
               </Link>
             ))}
           </div>
@@ -75,27 +81,40 @@ export default function TakeTicket() {
           <ul className="space-y-2">
             {data.specialties.map(s => (
               <li key={s.id}>
-                <button type="button" disabled={s.places < 1} onClick={() => { setError(''); setForm(f => ({ ...f, specialty_id: s.id })) }}
+                <button type="button" disabled={!todayOpen(s) && !free(s)} onClick={() => go({ specialty_id: s.id, day: s.days.length ? null : today() })}
                   className="w-full flex items-center justify-between gap-3 text-left rounded-xl border border-gray-200 px-4 py-3.5 enabled:hover:border-sky-400 enabled:hover:bg-sky-50 disabled:bg-gray-50">
                   <span>
-                    <span className={`block font-semibold ${s.places ? 'text-gray-800' : 'text-gray-500'}`}>{s.name}</span>
-                    <span className="block text-sm text-gray-500">{s.note ?? (s.no_clinic ? 'Hoje não há consultas' : s.waiting === 0 ? 'Ninguém à espera' : `${s.waiting} à espera no hospital`)}</span>
+                    <span className={`block font-semibold ${todayOpen(s) || free(s) ? 'text-gray-800' : 'text-gray-500'}`}>{s.name}</span>
+                    <span className="block text-sm text-gray-500">{s.note ? `Hoje: ${s.note}` : todayOpen(s) ? (s.waiting === 0 ? 'Ninguém à espera' : `${s.waiting} à espera no hospital`) : s.no_clinic ? 'Hoje não há consultas' : data.today_closed ? 'Senhas de hoje fechadas' : 'Hoje já não há senhas'}</span>
                   </span>
-                  <span className={`text-sm font-semibold text-right ${s.places ? 'text-emerald-700' : 'text-gray-500'}`}>
-                    {s.places ? `${s.places} ${s.places === 1 ? 'senha' : 'senhas'}` : s.no_clinic ? 'Fechado' : 'Esgotado'}
+                  <span className={`text-sm font-semibold text-right ${todayOpen(s) || free(s) ? 'text-emerald-700' : 'text-gray-500'}`}>
+                    {todayOpen(s) ? `Hoje: ${s.places} ${s.places === 1 ? 'senha' : 'senhas'}` : free(s) ? `Marcar: ${shortDay(free(s).day)}` : 'Esgotado'}
                   </span>
                 </button>
               </li>
             ))}
-            {data.specialties.length === 0 && <Empty>Hoje não há especialidades com senha online.</Empty>}
+            {data.specialties.length === 0 && <Empty>Não há especialidades com senha online.</Empty>}
           </ul>
+          {data.today_closed && <p className="text-sm text-gray-700 mt-4">{data.today_closed}</p>}
           <p className="text-sm text-gray-500 mt-4">Quando as senhas online acabam, ainda há senhas na recepção do hospital.</p>
         </Card>
       )}
 
-      {data && !data.closed && !pending && specialty && (
-        <Card title={specialty.name} action={<button type="button" onClick={() => setForm(f => ({ ...f, specialty_id: null }))} className="text-sm text-sky-700 font-semibold min-h-[44px] px-2">Mudar</button>}>
+      {data && !data.closed && !pending && specialty && !form.day && (
+        <Card title={`${specialty.name}: para quando?`} action={<button type="button" onClick={() => go({ specialty_id: null })} className="text-sm text-sky-700 font-semibold min-h-[44px] px-2">Mudar</button>}>
+          {todayOpen(specialty)
+            ? <Button onClick={() => go({ day: today() })} className="w-full !text-base !min-h-[52px]">Tirar senha para hoje</Button>
+            : <p className="text-sm text-gray-700 rounded-xl bg-gray-50 border border-gray-200 px-4 py-3">{data.today_closed ?? (specialty.no_clinic ? 'Hoje não há consultas.' : 'Hoje já não há senhas online.')}</p>}
+          <p className="font-semibold text-gray-800 mt-6 mb-1">Ou marcar para outro dia</p>
+          <DayPicker days={specialty.days} value={null} onChange={day => go({ day })} />
+        </Card>
+      )}
+
+      {data && !data.closed && !pending && specialty && form.day && (
+        <Card title={specialty.name} action={<button type="button" onClick={() => go(specialty.days.length ? { day: null } : { specialty_id: null })} className="text-sm text-sky-700 font-semibold min-h-[44px] px-2">Mudar</button>}>
           <form onSubmit={ask} className="space-y-4">
+            <p className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-sky-900 font-semibold">{isToday ? 'Senha para hoje' : `Consulta: ${longDay(form.day)}`}
+              {!isToday && <span className="block text-sm font-normal">Guarda o seu lugar. A senha tira-se no próprio dia.</span>}</p>
             {!form.no_bi && (
               <div>
               <Field label="N.º do BI do paciente" hint={parseBi(form.bi) || !form.bi ? '9 números, 2 letras e 3 números. O nome não é preciso.' : 'Ainda incompleto: 9 números, 2 letras e 3 números'}>
@@ -129,13 +148,13 @@ export default function TakeTicket() {
       {pending && (
         <Card title="Escreva o código">
           <form onSubmit={confirm} className="space-y-4">
-            <p className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-sky-900">Senha para <strong>{pending.patient}</strong><span className="block text-sm">Se não é esta pessoa, corrija o número do BI.</span></p>
+            <p className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-sky-900">{isToday ? 'Senha' : `Consulta de ${longDay(form.day)}`} para <strong>{pending.patient}</strong><span className="block text-sm">Se não é esta pessoa, corrija o número do BI.</span></p>
             <p className="text-sm text-gray-600">Enviámos um SMS com 6 números para <strong className="text-gray-900 whitespace-nowrap">{pending.phone.replace(/(\d{3})(?=\d)/g, '$1 ')}</strong>. Vale 10 minutos.</p>
             <input required autoFocus inputMode="numeric" autoComplete="one-time-code" aria-label="Código de 6 números" maxLength={6} value={code}
               onChange={e => setCode(e.target.value.replace(/\D/g, ''))} className={`${inputCls} !text-3xl !py-4 text-center font-mono tracking-[0.3em]`} />
             {pending.demo_code && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">Modo de teste, nenhum SMS foi enviado. Código: <strong>{pending.demo_code}</strong></p>}
             <ErrorBox>{error}</ErrorBox>
-            <Button type="submit" disabled={busy || code.length < 6} className="w-full !text-base !min-h-[52px]">{busy ? 'A confirmar…' : 'Tirar a senha'}</Button>
+            <Button type="submit" disabled={busy || code.length < 6} className="w-full !text-base !min-h-[52px]">{busy ? 'A confirmar…' : isToday ? 'Tirar a senha' : 'Marcar a consulta'}</Button>
             <div className="flex justify-between">
               <button type="button" onClick={() => { setPending(null); setError('') }} className="text-sm text-sky-700 font-semibold min-h-[44px]">← Corrigir os dados</button>
               <button type="button" disabled={busy} onClick={() => ask()} className="text-sm text-sky-700 font-semibold min-h-[44px]">Enviar outro código</button>

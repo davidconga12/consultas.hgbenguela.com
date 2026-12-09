@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
- * Senhas pela internet e página da senha (público). Quem tem o endereço da
+ * Senhas e marcações pela internet, e página da senha (público). Quem tem o endereço da
  * página vê a senha: nunca sai daqui nada clínico nem o nome completo.
  */
 class OnlineController extends Controller
@@ -33,20 +33,25 @@ class OnlineController extends Controller
     private const CODE_MINUTES = 10;
     private const CODES_PER_HOUR = 3;
     private const TICKETS_PER_DAY = 3;
+    private const BOOKINGS_PER_PHONE = 3;   // uma família pode ter um só telemóvel
 
     public function index(): JsonResponse
     {
         $specialties = Specialty::where('active', true)->where('online', true)->orderBy('name')->get();
-        $days = Vagas::between($specialties, today(), today());
+        $days = Vagas::between($specialties, today(), today()->addDays(Online::settings()['online_days']));
         $waiting = Ticket::today()->whereIn('status', ['triagem', 'espera'])->selectRaw('specialty_id, count(*) as n')->groupBy('specialty_id')->pluck('n', 'specialty_id');
 
         return response()->json([
-            'closed'      => Online::closedReason(),
-            'specialties' => $specialties->map(function (Specialty $s) use ($days, $waiting) {
+            'closed'       => Online::offReason(),
+            'today_closed' => Online::closedReason(),
+            'specialties'  => $specialties->map(function (Specialty $s) use ($days, $waiting) {
                 $day = $days[$s->id][today()->toDateString()];
 
                 return ['id' => $s->id, 'name' => $s->name, 'places' => $day['online_left'], 'waiting' => (int) ($waiting[$s->id] ?? 0),
-                    'no_clinic' => $day['places'] === 0, 'note' => $day['note']];
+                    'no_clinic' => $day['places'] === 0, 'note' => $day['note'],
+                    // Dias com consultas, a partir de amanhã
+                    'days' => collect($days[$s->id])->skip(1)->filter(fn($d) => $d['places'] > 0)
+                        ->map(fn($d) => ['day' => $d['day'], 'places' => $d['online_left'], 'note' => $d['note']])->values()];
             }),
         ]);
     }
@@ -54,9 +59,10 @@ class OnlineController extends Controller
     /** 1.º passo: guarda o pedido e manda um código para o telemóvel. */
     public function request(Request $request): JsonResponse
     {
-        $this->ensureOpen();
+        $last = Online::settings()['online_days'];
         $data = $request->validate([
             'specialty_id'    => ['required', Rule::exists('specialties', 'id')->where('active', true)->where('online', true)],
+            'day'             => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today', "before_or_equal:today +{$last} days"],
             // Com BI o nome vem da AGT; só se escreve quando ela não o dá
             'name'            => ['nullable', 'string', 'max:120', 'regex:/\pL{2,}\s+\pL{2,}/u'],
             'birth_date'      => 'required|date|after:1900-01-01|before_or_equal:today',
@@ -65,7 +71,9 @@ class OnlineController extends Controller
             'no_bi'           => 'boolean',
             'phone'           => 'required|string|max:20',
             'priority_reason' => ['nullable', Rule::in(array_keys(Ticket::PRIORITY_REASONS))],
-        ], ['name.regex' => 'Escreva o nome e o apelido do paciente.', 'birth_date.*' => 'Verifique a data de nascimento.']);
+        ], ['name.regex' => 'Escreva o nome e o apelido do paciente.', 'birth_date.*' => 'Verifique a data de nascimento.', 'day.*' => 'Não se pode marcar para esse dia. Escolha outro.']);
+        $day = Carbon::parse($data['day'] ?? today());
+        $this->ensureOpen($day);
         $phone = Sms::phone($data['phone']);
         abort_unless((bool) $phone, 422, 'Escreva um número de telemóvel angolano, por exemplo 923 000 000.');
         // Crianças podem ainda não ter BI; um adulto sem BI é atendido na recepção
@@ -73,7 +81,7 @@ class OnlineController extends Controller
         $birth = Carbon::parse($data['birth_date']);
         abort_if(! $bi && ! ($data['no_bi'] ?? false), 422, 'O número do BI tem 9 números, 2 letras e 3 números, por exemplo 001234567BA012.');
         abort_if(! $bi && $birth->age >= 18, 422, 'Para adultos é preciso o BI. Sem BI, tire a senha na recepção.');
-        $this->ensurePlaces(Specialty::findOrFail($data['specialty_id']));
+        $this->ensurePlaces(Specialty::findOrFail($data['specialty_id']), $day);
         abort_if(OnlineRequest::where('phone', $phone)->where('created_at', '>', now()->subHour())->count() >= self::CODES_PER_HOUR, 429,
             'Já pediu vários códigos. Espere uma hora ou dirija-se à recepção.');
 
@@ -89,7 +97,7 @@ class OnlineController extends Controller
         $code = (string) random_int(100000, 999999);
         $pending = OnlineRequest::create([
             'token' => Str::random(40), 'phone' => $phone, 'code_hash' => Hash::make($code),
-            'data' => ['name' => $name, 'phone' => $phone, 'bi' => $bi, 'birth_date' => $birth->toDateString()] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
+            'data' => ['name' => $name, 'phone' => $phone, 'bi' => $bi, 'birth_date' => $birth->toDateString(), 'day' => $day->toDateString()] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
         ]);
         // Sem acentos: com eles o SMS passa a metade do tamanho
         $sent = Sms::send($phone, "Hospital Geral de Benguela: o seu codigo e {$code}. Vale " . self::CODE_MINUTES . ' minutos. Nao o diga a ninguem.', 'codigo');
@@ -117,36 +125,63 @@ class OnlineController extends Controller
             abort_unless((bool) OnlineRequest::whereKey($pending->id)->where('expires_at', '>', now())->update(['expires_at' => now()]),
                 410, 'Este código já foi usado.');
 
-            $mine = fn() => Ticket::today()->where('source', 'online')->where('phone', $pending->phone);
-            if ($open = $mine()->whereIn('status', Ticket::OPEN)->first()) {
+            $day = Carbon::parse($pending->data['day'] ?? today());
+            abort_if($day->lt(today()), 410, 'O código já passou do prazo. Peça outro.');
+            $mine = fn() => Ticket::where('source', 'online')->where('phone', $pending->phone);
+            if ($day->isToday() && ($open = $mine()->today()->whereIn('status', Ticket::OPEN)->first())) {
                 return [$open, true];
             }
-            $this->ensureOpen();
-            $this->ensurePlaces($specialty);
-            abort_if($mine()->count() >= self::TICKETS_PER_DAY, 422, 'Já tirou várias senhas hoje com este telemóvel. Dirija-se à recepção.');
 
             $patient = $this->patient($pending->data);
-            // Uma senha por paciente, mesmo que use outro telemóvel: nenhuma activa, nem outra hoje na mesma especialidade
-            $has = Ticket::today()->where('patient_id', $patient->id)->where('status', '!=', 'anulado')
-                ->where(fn($q) => $q->whereIn('status', Ticket::OPEN)->orWhere('specialty_id', $specialty->id))->exists();
-            abort_if($has, 422, 'Este paciente já tem uma senha para hoje. Se precisar de outra, fale com a recepção.');
+            // Mesmo que use outro telemóvel: uma senha activa por dia, e na mesma especialidade só quando a anterior acabar
+            $has = Ticket::where('patient_id', $patient->id)->where('status', '!=', 'anulado')->whereDate('day', '>=', today())
+                ->where(fn($q) => $q
+                    ->where(fn($q) => $q->whereDate('day', $day)->whereIn('status', Ticket::OPEN))
+                    ->orWhere(fn($q) => $q->whereDate('day', $day)->where('specialty_id', $specialty->id))
+                    ->orWhere(fn($q) => $q->whereIn('status', Ticket::OPEN)->where('specialty_id', $specialty->id)))
+                ->orderBy('day')->first();
+            if ($has && $has->source === 'online' && $has->phone === $pending->phone && in_array($has->status, Ticket::OPEN, true)) {
+                return [$has, true];   // é a deste telemóvel: mostra-a, e ali pode desmarcá-la
+            }
+            abort_if((bool) $has, 422, 'Este paciente já tem uma consulta para ' . ($has?->day->isToday() ? 'hoje' : $has?->day->format('d/m/Y'))
+                . '. Se precisar de outra, fale com a recepção.');
 
-            $ticket = Ticket::issue($specialty, $patient, [
-                'status' => 'reservado', 'source' => 'online', 'phone' => $pending->phone,
+            $this->ensureOpen($day);
+            $this->ensurePlaces($specialty, $day);
+            abort_if($mine()->where('created_at', '>=', today())->count() >= self::TICKETS_PER_DAY, 422, 'Já tirou várias senhas hoje com este telemóvel. Dirija-se à recepção.');
+            abort_if(! $day->isToday() && $mine()->whereDate('day', '>', today())->where('status', 'marcado')->count() >= self::BOOKINGS_PER_PHONE, 422,
+                'Este telemóvel já tem ' . self::BOOKINGS_PER_PHONE . ' consultas marcadas. Para mais, fale com a recepção.');
+
+            $ticket = Ticket::issue($specialty, $patient, ($day->isToday() ? ['status' => 'reservado'] : []) + [
+                'source' => 'online', 'phone' => $pending->phone,
                 'priority_reason' => $pending->data['priority_reason'] ?? null,
-            ]);
-            $ticket->log('Senha tirada pela internet', null);
+            ], $day);
+            $ticket->log($day->isToday() ? 'Senha tirada pela internet' : "Consulta marcada pela internet para {$day->format('d/m/Y')}", null);
 
             return [$ticket, false];
         });
         Painel::changed();
 
-        return response()->json(['token' => $ticket->token, 'number' => $ticket->number, 'existing' => $existing], 201);
+        return response()->json(['token' => $ticket->token, 'number' => $ticket->number, 'day' => $ticket->day->toDateString(), 'existing' => $existing], 201);
     }
 
     public function show(string $token): JsonResponse
     {
         return response()->json($this->present($this->find($token)));
+    }
+
+    /** No dia da consulta marcada: tirar a senha, a partir da hora a que abrem. */
+    public function take(string $token): JsonResponse
+    {
+        $ticket = $this->find($token);
+        abort_unless($ticket->day->isToday(), 409, 'A senha só se tira no dia da consulta.');
+        $from = Online::settings()['online_from'];
+        abort_if(now()->format('H:i') < $from, 422, "As senhas de hoje abrem às {$from}.");
+        if ($ticket->take()) {
+            Painel::changed();
+        }
+
+        return response()->json($this->present($ticket->fresh()));
     }
 
     /** Leu o QR da entrada do hospital com o telemóvel onde tem a senha. */
@@ -173,7 +208,7 @@ class OnlineController extends Controller
                 return false;
             }
             $fresh->update(['status' => 'anulado', 'finished_at' => now()]);
-            $fresh->log('O paciente desistiu da senha', null);
+            $fresh->log($fresh->day->isToday() ? 'O paciente desistiu da senha' : 'O paciente desmarcou a consulta', null);
 
             return true;
         });
@@ -215,7 +250,11 @@ class OnlineController extends Controller
 
     private function canCancel(Ticket $t): bool
     {
-        return $t->day->isSameDay(today()) && $t->source === 'online' && in_array($t->status, ['reservado', 'triagem', 'espera'], true);
+        if ($t->status === 'marcado') {
+            return $t->day->gte(today());   // também as marcadas no balcão ou pelo médico
+        }
+
+        return $t->day->isToday() && $t->source === 'online' && in_array($t->status, ['reservado', 'triagem', 'espera'], true);
     }
 
     private function present(Ticket $t): array
@@ -227,12 +266,19 @@ class OnlineController extends Controller
             $call = null;
         }
         $estimate = $today ? Estimate::for($t) : null;
+        // O dia pode ter fechado depois de a consulta estar marcada
+        $day = $t->status === 'marcado' && $t->day->gte(today()) ? Vagas::day($t->specialty, $t->day) : null;
+        $closed = $day && $day['places'] === 0;
         $next = Ticket::with('specialty')->where('referred_from_id', $t->id)->first();
 
         return [
             'number'      => $t->number,
             'day'         => $t->day->toDateString(),
             'is_today'    => $today,
+            'is_future'   => $t->day->isFuture(),
+            'take_from'   => $t->status === 'marcado' && $today && now()->format('H:i') < ($from = Online::settings()['online_from']) ? $from : null,
+            'no_clinic'   => $closed,
+            'note'        => $closed ? $day['note'] : null,
             'specialty'   => $t->specialty->name,
             'name'        => Str::of($t->patient->name)->trim()->explode(' ')->first(),
             'status'      => $t->status,
@@ -276,14 +322,16 @@ class OnlineController extends Controller
         return Patient::create(['name' => Str::squish($data['name'])] + Arr::only($data, ['bi', 'birth_date', 'sex', 'phone']));
     }
 
-    private function ensureOpen(): void
+    private function ensureOpen(Carbon $day): void
     {
-        $reason = Online::closedReason();
+        $reason = $day->isToday() ? Online::closedReason() : Online::offReason();
         abort_if((bool) $reason, 422, (string) $reason);
     }
 
-    private function ensurePlaces(Specialty $specialty): void
+    private function ensurePlaces(Specialty $specialty, Carbon $day): void
     {
-        abort_if(Online::placesLeft($specialty) < 1, 422, "Já não há senhas online para {$specialty->name} hoje. Há senhas na recepção do hospital.");
+        abort_if(Online::placesLeft($specialty, $day) < 1, 422, $day->isToday()
+            ? "Já não há senhas online para {$specialty->name} hoje. Há senhas na recepção do hospital."
+            : "Já não há lugares em {$specialty->name} nesse dia. Escolha outro.");
     }
 }

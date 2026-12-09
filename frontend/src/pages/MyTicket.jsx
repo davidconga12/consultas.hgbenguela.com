@@ -3,10 +3,11 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { useToast } from '../context/ToastContext'
 import { useConfirm } from '../hooks/useConfirm'
 import { useLive } from '../hooks/useLive'
-import { cancelOnline, getOnlineTicket, errorMessage } from '../services/api'
+import { cancelOnline, getOnlineTicket, takeBooked, errorMessage } from '../services/api'
 import PublicShell from '../components/PublicShell'
-import { Card, Live, Spinner } from '../components/ui'
+import { Button, Card, Live, Spinner } from '../components/ui'
 import { duration } from '../utils/triage'
+import { longDay } from '../utils/days'
 
 const FINAL = {
   concluido: ['✅', 'A consulta terminou', 'Obrigado. As melhoras.'],
@@ -30,9 +31,10 @@ function Tracking({ token }) {
     throw err
   }), [token])
   useWakeUp(t)
+  const booked = t?.status === 'marcado'
 
   async function giveUp() {
-    if (!(await confirm({ title: `Desistir da senha ${t.number}?`, message: 'Perde o lugar, que fica livre para outra pessoa.', confirmLabel: 'Desistir', cancelLabel: 'Manter a senha', tone: 'danger' }))) return
+    if (!(await confirm(booked ? { title: 'Desmarcar a consulta?', message: 'O lugar fica livre para outra pessoa.', confirmLabel: 'Desmarcar', cancelLabel: 'Manter', tone: 'danger' } : { title: `Desistir da senha ${t.number}?`, message: 'Perde o lugar, que fica livre para outra pessoa.', confirmLabel: 'Desistir', cancelLabel: 'Manter a senha', tone: 'danger' }))) return
     try { await cancelOnline(token) } catch (err) { add({ type: 'error', title: errorMessage(err) }) }
     reload()
   }
@@ -40,25 +42,64 @@ function Tracking({ token }) {
   if (missing) return <PublicShell><Message icon="🔎" title="Esta senha não existe" text="Verifique o endereço ou tire uma senha nova."><Again /></Message></PublicShell>
   if (!t) return <PublicShell><Card>{error ? <p className="text-center text-gray-600 py-8">Sem ligação. A tentar de novo…</p> : <Spinner />}</Card></PublicShell>
 
-  const over = FINAL[t.status] ?? (!t.is_today && ['📅', 'Senha de outro dia', 'As senhas só valem no próprio dia.'])
+  const over = t.status === 'anulado' && !t.number ? ['✕', 'Consulta desmarcada', 'O lugar ficou livre para outra pessoa.']
+    : FINAL[t.status] ?? (!t.is_today && !t.is_future && ['📅', booked ? 'A consulta marcada já passou' : 'Senha de outro dia', booked ? 'Se não pôde vir, marque outra.' : 'As senhas só valem no próprio dia.'])
   return (
     <PublicShell>
-      {state?.existing && <p className="rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm px-4 py-3">Este telemóvel já tinha uma senha para hoje. É esta.</p>}
+      {state?.existing && <p className="rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm px-4 py-3">{booked ? 'Já tinha esta consulta marcada. Para mudar de dia, desmarque-a e marque outra.' : 'Este telemóvel já tinha uma senha para hoje. É esta.'}</p>}
       <Card className="text-center !p-6">
         <p className="text-sm text-gray-500">{t.name} · {t.specialty}</p>
-        <p className={`text-6xl font-black mt-1 ${over ? 'text-gray-500' : 'text-sky-800'}`}>{t.number}</p>
-        {!over && <div className="flex justify-center"><Live at={error ? null : updatedAt} /></div>}
+        {t.number
+          ? <p className={`text-6xl font-black mt-1 ${over ? 'text-gray-500' : 'text-sky-800'}`}>{t.number}</p>
+          : <p className={`text-3xl font-black mt-2 first-letter:uppercase ${over ? 'text-gray-500' : 'text-sky-800'}`}>{t.is_today ? 'A consulta é hoje' : longDay(t.day)}</p>}
+        {!over && !booked && <div className="flex justify-center"><Live at={error ? null : updatedAt} /></div>}
       </Card>
 
-      {over ? <Message icon={over[0]} title={over[1]} text={over[2]}>{!t.next && t.status !== 'faltou' && <Again />}</Message> : <Progress t={t} />}
+      {over ? <Message icon={over[0]} title={over[1]} text={over[2]}>{!t.next && t.status !== 'faltou' && <Again />}</Message> : booked ? <Booked t={t} token={token} reload={reload} /> : <Progress t={t} />}
 
       {t.next && (
         <Link to={`/senha/${t.next.token}`} className="block rounded-2xl bg-sky-600 text-white px-5 py-4 font-semibold">
           Foi encaminhado para {t.next.specialty}.<span className="block text-sky-100 text-sm mt-0.5">Ver a senha {t.next.number} →</span>
         </Link>
       )}
-      {t.can_cancel && <button type="button" onClick={giveUp} className="w-full min-h-[44px] text-sm font-semibold text-red-700">Já não preciso da senha</button>}
+      {t.can_cancel && <button type="button" onClick={giveUp} className="w-full min-h-[44px] text-sm font-semibold text-red-700">{booked ? 'Desmarcar a consulta' : 'Já não preciso da senha'}</button>}
     </PublicShell>
+  )
+}
+
+/** Consulta marcada: a senha só se tira no próprio dia. */
+function Booked({ t, token, reload }) {
+  const { add } = useToast()
+  const [busy, setBusy] = useState(false)
+
+  async function take() {
+    setBusy(true)
+    try { await takeBooked(token) } catch (err) { add({ type: 'error', title: errorMessage(err) }) }
+    await reload()
+    setBusy(false)
+  }
+
+  if (t.no_clinic) {
+    return (
+      <div role="alert" className="rounded-2xl bg-amber-50 border-2 border-amber-300 px-5 py-4 text-amber-950">
+        <p className="font-bold">Nesse dia já não há consultas{t.note && `: ${t.note}`}</p>
+        <p className="text-sm mt-1">Não venha sem falar com a recepção, que lhe muda o dia. Também pode desmarcar aqui e marcar outra.</p>
+      </div>
+    )
+  }
+  if (!t.is_today) {
+    return <Note title="Consulta marcada">O seu lugar está guardado. A senha tira-se no próprio dia, nesta página ou na recepção do hospital. Guarde este endereço.</Note>
+  }
+  return (
+    <Card className="text-center">
+      {t.take_from
+        ? <p className="text-gray-700">Pode tirar a senha nesta página a partir das <strong>{t.take_from}</strong>.</p>
+        : <>
+            <p className="text-gray-700 mb-4">O seu lugar está guardado. Tire agora a senha: é ela que conta para a ordem.</p>
+            <Button disabled={busy} onClick={take} className="w-full !text-base !min-h-[52px]">{busy ? 'A tirar a senha…' : 'Tirar a senha de hoje'}</Button>
+          </>}
+      <p className="text-sm text-gray-500 mt-4">Se já está no hospital, leia o código QR da entrada ou fale com a recepção.</p>
+    </Card>
   )
 }
 
@@ -126,7 +167,7 @@ export function Message({ icon, title, text, children }) {
   )
 }
 
-const Again = () => <Link to="/senhas" className="inline-flex items-center mt-5 min-h-[48px] px-5 rounded-xl bg-sky-600 text-white font-semibold">Tirar senha</Link>
+const Again = () => <Link to="/senhas" className="inline-flex items-center mt-5 min-h-[48px] px-5 rounded-xl bg-sky-600 text-white font-semibold">Tirar senha ou marcar</Link>
 
 /** Vibra e muda o título do separador quando está quase, e quando é chamado (de novo também). */
 function useWakeUp(t) {
@@ -140,7 +181,7 @@ function useWakeUp(t) {
   useEffect(() => {
     if (!t) return
     const old = document.title
-    document.title = t.destination ? `📢 ${t.number}: ${t.destination}` : t.ahead !== null ? `${t.number} · ${t.ahead} à frente` : t.number
+    document.title = t.destination ? `📢 ${t.number}: ${t.destination}` : !t.number ? 'Consulta marcada' : t.ahead !== null ? `${t.number} · ${t.ahead} à frente` : t.number
     return () => { document.title = old }
   }, [t])
 }

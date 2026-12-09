@@ -91,9 +91,9 @@ export default function PatientDetail() {
               <li key={t.id} className="py-4 first:pt-0">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span className="font-semibold text-gray-900">{date(t.day)}</span>
-                  <span className="font-mono">{t.number}</span>
+                  {t.number && <span className="font-mono">{t.number}</span>}
                   <span className="text-gray-700">{t.specialty.name}</span>
-                  <TriageBadge ticket={t} />
+                  {t.number && <TriageBadge ticket={t} />}
                   <span className="text-sm text-gray-600 ml-auto">{t.outcome_label ?? t.status_label}</span>
                 </div>
                 {t.doctor && <p className="text-sm text-gray-600 mt-1">{t.doctor}{t.office && ` · ${t.office.name}`}</p>}

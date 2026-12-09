@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Specialty;
 use App\Models\Ticket;
 use App\Models\Vacancy;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -17,6 +18,26 @@ class Vagas
         $day ??= today();
 
         return self::between(collect([$specialty]), $day, $day)->first()[$day->toDateString()];
+    }
+
+    /**
+     * Balcão: pára quando não há vaga; a equipa confirma com "extra" que quer dar uma a mais.
+     * Devolve true se é uma extra. Chamar com a especialidade bloqueada.
+     */
+    public static function ensure(Specialty $specialty, Carbon $date, bool $allowExtra): bool
+    {
+        $day = self::day($specialty, $date);
+        if ($day['taken'] < $day['places']) {
+            return false;
+        }
+        if (! $allowExtra) {
+            $today = $date->isToday();
+            throw new HttpResponseException(response()->json(['no_places' => true, 'message' => $day['places'] === 0
+                ? ($today ? 'Hoje' : "Em {$date->format('d/m/Y')}") . " não há consultas de {$specialty->name}" . ($day['note'] ? ": {$day['note']}." : '.')
+                : "As {$day['places']} vagas de " . ($today ? 'hoje' : $date->format('d/m/Y')) . " em {$specialty->name} estão ocupadas."], 409));
+        }
+
+        return true;
     }
 
     /** [specialty_id => ['2026-12-09' => [...]]] para todos os dias do intervalo. */

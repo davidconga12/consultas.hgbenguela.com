@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BiController;
+use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\DisplayController;
 use App\Http\Controllers\Api\KioskManifestController;
 use App\Http\Controllers\Api\OfficeController;
@@ -45,6 +46,7 @@ Route::prefix('v1')->group(function () {
     Route::post('online/request', [OnlineController::class, 'request'])->middleware('throttle:30,1,online-request');
     Route::post('online/confirm', [OnlineController::class, 'confirm'])->middleware('throttle:60,1,online-confirm');
     Route::get('online/tickets/{token}', [OnlineController::class, 'show'])->middleware('throttle:3000,1,online-show');
+    Route::post('online/tickets/{token}/take', [OnlineController::class, 'take'])->middleware('throttle:60,1,online-take');
     Route::post('online/tickets/{token}/arrive', [OnlineController::class, 'arrive'])->middleware('throttle:120,1,online-arrive');
     Route::post('online/tickets/{token}/cancel', [OnlineController::class, 'cancel'])->middleware('throttle:60,1,online-cancel');
 
@@ -59,6 +61,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('offices', [OfficeController::class, 'index']);
         Route::get('tickets', [TicketController::class, 'index']);
+        Route::get('specialties/{specialty}/days', [BookingController::class, 'days']);
         Route::get('patients/{patient}', [PatientController::class, 'show']);   // o médico só os seus
 
         Route::middleware('role:recepcao,enfermagem')->group(function () {
@@ -70,6 +73,8 @@ Route::prefix('v1')->group(function () {
             Route::post('patients/{patient}/bi-seen', [BiController::class, 'seen']);
             Route::get('vacancies', [VacancyController::class, 'index']);
             Route::get('arrival-code', [SettingController::class, 'arrivalCode']);
+            Route::get('bookings', [BookingController::class, 'index']);
+            Route::post('tickets/{ticket}/move', [BookingController::class, 'move']);
             Route::post('tickets/{ticket}/arrive', [TicketController::class, 'arrive']);
             Route::post('tickets/{ticket}/cancel', [TicketController::class, 'cancel']);
             Route::post('tickets/{ticket}/requeue', [TicketController::class, 'requeue']);

@@ -5,6 +5,7 @@ export const PAGES = [
   { to: '/triagem',       label: 'Triagem',       icon: '🌡️', roles: ['enfermagem', 'admin'] },
   { to: '/recepcao',      label: 'Recepção',      icon: '🎫', roles: ['recepcao', 'enfermagem', 'admin'] },
   { to: '/pacientes',     label: 'Pacientes',     icon: '🧑', roles: ['recepcao', 'enfermagem', 'admin'] },
+  { to: '/marcacoes',     label: 'Marcações',     icon: '🗓️', roles: ['recepcao', 'enfermagem', 'admin'] },
   { to: '/vagas',         label: 'Vagas',         icon: '📅', roles: ['recepcao', 'enfermagem', 'admin'] },
   { to: '/qr-entrada',    label: 'QR da entrada', icon: '📱', roles: ['recepcao', 'enfermagem', 'admin'] },
   { to: '/testar-bi',     label: 'Testar BI',     icon: '🪪', roles: ['recepcao', 'enfermagem', 'admin'] },

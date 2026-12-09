@@ -41,9 +41,11 @@ class SettingController extends Controller
             'online_enabled'       => 'sometimes|boolean',
             'online_percent'       => 'sometimes|integer|between:0,100',
             'online_from'          => 'sometimes|date_format:H:i',
+            'online_days'          => 'sometimes|integer|between:0,' . Ticket::BOOKING_DAYS,
+            'sms_reminder'         => 'sometimes|boolean',
             'online_until'         => 'sometimes|date_format:H:i|after:online_from',
         ], ['online_until.after' => 'A hora de fecho das senhas online tem de ser depois da abertura.']);
-        foreach (['triage_required', 'online_enabled'] as $key) {
+        foreach (['triage_required', 'online_enabled', 'sms_reminder'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = $data[$key] ? '1' : '0';
             }

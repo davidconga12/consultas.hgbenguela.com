@@ -9,7 +9,7 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d) }
 const COLUMNS = [
   ['issued', 'Senhas'], ['triage', 'Na triagem'], ['waiting', 'Em espera'], ['in_office', 'No consultório'],
-  ['attended', 'Atendidos'], ['missed', 'Faltaram'], ['reserved', 'Online sem vir'], ['avg_wait', 'Espera média'], ['avg_consult', 'Consulta média'],
+  ['attended', 'Atendidos'], ['missed', 'Faltaram'], ['reserved', 'Por chegar'], ['avg_wait', 'Espera média'], ['avg_consult', 'Consulta média'],
 ]
 const cell = (row, key) => key.startsWith('avg') ? duration(row[key]) : row[key]
 

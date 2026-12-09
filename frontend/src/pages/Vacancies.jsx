@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useLive } from '../hooks/useLive'
 import { getVacancies, updateVacancy, errorMessage } from '../services/api'
@@ -65,7 +66,7 @@ export default function Vacancies() {
         </div>
       )}
       <p className="text-sm text-gray-600 mt-4">
-        Cada quadro mostra as senhas tiradas e as vagas do dia. O contorno azul marca um dia diferente do normal.
+        Cada quadro mostra as vagas ocupadas (senhas e marcações) e as vagas do dia. O contorno azul marca um dia diferente do normal.
         {admin && ' Toque num dia para mudar as vagas. As vagas normais da semana mudam-se em Configurações, em cada especialidade.'}
       </p>
       {editing && <DayForm {...editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />}
@@ -125,7 +126,7 @@ function DayForm({ specialty, day, onClose, onSaved }) {
         </Field>
         {day.taken > Number(places) && (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
-            Já {day.taken === 1 ? 'foi tirada 1 senha' : `foram tiradas ${day.taken} senhas`} para este dia. Continuam válidas até a recepção as anular.
+            Já {day.taken === 1 ? 'há 1 vaga ocupada' : `há ${day.taken} vagas ocupadas`} neste dia, e assim ficam. Mude as consultas marcadas para outro dia em <Link to={`/marcacoes?dia=${day.day}`} className="font-semibold underline">Marcações</Link>.
           </p>
         )}
         <ErrorBox>{error}</ErrorBox>

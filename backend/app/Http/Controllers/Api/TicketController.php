@@ -11,9 +11,9 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Painel;
 use App\Support\Vagas;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -44,11 +44,12 @@ class TicketController extends Controller
         return response()->json($query->get()->map(fn(Ticket $t) => $t->present($user)));
     }
 
-    /** Balcão: tirar senha para um paciente já registado ou novo. */
+    /** Balcão: senha para hoje, ou consulta marcada para outro dia ("day"), de um paciente já registado ou novo. */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
             'specialty_id'    => ['required', Rule::exists('specialties', 'id')->where('active', true)],
+            'day'             => ['sometimes', ...Ticket::dayRules()],
             'priority_reason' => ['nullable', Rule::in(array_keys(Ticket::PRIORITY_REASONS))],
             'patient_id'      => 'required_without:patient|nullable|exists:patients,id',
             'patient'         => 'required_without:patient_id|array',
@@ -57,27 +58,23 @@ class TicketController extends Controller
             ? PatientController::allowed($request, validator((array) $request->input('patient'), PatientController::rules())->validate())
             : null;
         $specialty = Specialty::findOrFail($data['specialty_id']);
+        $day = Carbon::parse($data['day'] ?? today());
         if ($new) {
             PatientController::ensureNotDuplicate($request, $new);
         }
 
         $extra = false;
-        $ticket = DB::transaction(function () use ($request, $data, $new, $specialty, &$extra) {
+        $ticket = DB::transaction(function () use ($request, $data, $new, $specialty, $day, &$extra) {
             Specialty::whereKey($specialty->id)->lockForUpdate()->first();
             // Sem vagas, a recepção ainda pode dar uma senha extra, mas decide-o de propósito
-            $day = Vagas::day($specialty);
-            $extra = $day['taken'] >= $day['places'];
-            if ($extra && ! $request->boolean('extra')) {
-                throw new HttpResponseException(response()->json(['no_places' => true, 'message' => $day['places'] === 0
-                    ? "Hoje não há consultas de {$specialty->name}" . ($day['note'] ? ": {$day['note']}." : '.')
-                    : "As {$day['places']} vagas de hoje em {$specialty->name} estão ocupadas."], 409));
-            }
+            $extra = Vagas::ensure($specialty, $day, $request->boolean('extra'));
             $patient = $new ? Patient::create($new) : Patient::whereKey($data['patient_id'])->lockForUpdate()->firstOrFail();
-            $this->ensureNoOpenTicket($patient->id, $specialty);
+            Ticket::ensureNone($patient->id, $specialty, $day);
 
-            return Ticket::issue($specialty, $patient, ['priority_reason' => $data['priority_reason'] ?? null]);
+            return Ticket::issue($specialty, $patient, ['priority_reason' => $data['priority_reason'] ?? null], $day);
         });
-        $ticket->log($extra ? 'Senha extra (sem vagas) tirada no balcão' : 'Senha tirada no balcão', $request->user());
+        $ticket->log(($day->isToday() ? 'Senha tirada no balcão' : "Consulta marcada no balcão para {$day->format('d/m/Y')}")
+            . ($extra ? ' (extra, sem vagas)' : ''), $request->user());
         Painel::changed();
 
         return response()->json($ticket->fresh()->present($request->user()), 201);
@@ -127,10 +124,10 @@ class TicketController extends Controller
 
     public function cancel(Request $request, Ticket $ticket): JsonResponse
     {
-        $ticket = $this->change($ticket, ['reservado', 'triagem', 'espera'], function (Ticket $t) use ($request) {
+        $ticket = $this->change($ticket, ['marcado', 'reservado', 'triagem', 'espera'], function (Ticket $t) use ($request) {
             $t->update(['status' => 'anulado', 'finished_at' => now()]);
-            $t->log('Senha anulada', $request->user());
-        });
+            $t->log($t->number ? 'Senha anulada' : 'Marcação anulada', $request->user());
+        }, future: true);
 
         return response()->json($ticket->present($request->user()));
     }
@@ -213,7 +210,7 @@ class TicketController extends Controller
     public function requeue(Request $request, Ticket $ticket): JsonResponse
     {
         $ticket = $this->change($ticket, ['faltou'], function (Ticket $t) use ($request) {
-            $this->ensureNoOpenTicket($t->patient_id, $t->specialty);
+            Ticket::ensureNone($t->patient_id, $t->specialty, today());
             $t->update(['status' => 'espera', 'absences' => 1, 'queued_at' => now(), 'finished_at' => null,
                 'office_id' => null, 'doctor_id' => null, 'called_at' => null]);
             $t->log('Apareceu: voltou à fila', $request->user());
@@ -229,6 +226,8 @@ class TicketController extends Controller
         $data = $request->validate([
             'outcome'            => ['required', Rule::in(array_keys(Ticket::OUTCOMES))],
             'clinical_notes'     => 'nullable|string|max:10000',
+            // O médico marca logo a próxima consulta
+            'return_day'         => ['exclude_unless:outcome,retorno', 'nullable', 'after:today', ...array_slice(Ticket::dayRules(), 1)],
             'refer_specialty_id' => ['nullable', 'required_if:outcome,encaminhado',
                 Rule::exists('specialties', 'id')->where('active', true), Rule::notIn([$ticket->specialty_id])],
         ], [
@@ -236,8 +235,8 @@ class TicketController extends Controller
             'refer_specialty_id.not_in'      => 'Escolha uma especialidade diferente desta.',
         ]);
 
-        $referred = null;
-        $ticket = $this->change($ticket, ['chamado', 'consulta'], function (Ticket $t) use ($data, $user, &$referred) {
+        $referred = $return = null;
+        $ticket = $this->change($ticket, ['chamado', 'consulta'], function (Ticket $t) use ($data, $user, &$referred, &$return) {
             $t->update([
                 'status' => 'concluido', 'outcome' => $data['outcome'], 'clinical_notes' => $data['clinical_notes'] ?? null,
                 'doctor_id' => $user->isDoctor() ? $user->id : ($t->doctor_id ?? $user->id),
@@ -245,9 +244,17 @@ class TicketController extends Controller
             ]);
             $t->log('Consulta concluída: ' . Ticket::OUTCOMES[$data['outcome']], $user);
 
+            if ($data['return_day'] ?? null) {
+                $day = Carbon::parse($data['return_day']);
+                $specialty = Specialty::whereKey($t->specialty_id)->lockForUpdate()->firstOrFail();
+                Vagas::ensure($specialty, $day, false);
+                Ticket::ensureNone($t->patient_id, $specialty, $day);
+                $return = Ticket::issue($specialty, $t->patient, ['priority_reason' => $t->priority_reason], $day);
+                $return->log("Nova consulta marcada pelo médico para {$day->format('d/m/Y')}", $user);
+            }
             if ($data['outcome'] === 'encaminhado') {
                 $to = Specialty::findOrFail($data['refer_specialty_id']);
-                $this->ensureNoOpenTicket($t->patient_id, $to);
+                Ticket::ensureNone($t->patient_id, $to, today());
                 // Já foi triado: entra directamente na fila da outra especialidade
                 $referred = Ticket::issue($to, $t->patient, [
                     'status' => 'espera', 'source' => 'encaminhado', 'referred_from_id' => $t->id,
@@ -257,19 +264,23 @@ class TicketController extends Controller
             }
         });
 
-        return response()->json($ticket->present($user) + ['referred' => $referred?->fresh()->present($user)]);
+        return response()->json($ticket->present($user) + [
+            'referred' => $referred?->fresh()->present($user), 'return' => $return?->fresh()->present($user),
+        ]);
     }
 
     // ── Regras comuns ──
 
     /** Muda a senha só se ainda estiver num dos estados esperados (dois ecrãs ao mesmo tempo). */
-    private function change(Ticket $ticket, array $from, callable $apply): Ticket
+    private function change(Ticket $ticket, array $from, callable $apply, bool $future = false): Ticket
     {
-        $this->ensureToday($ticket);
+        if (! $future || ! $ticket->day->isFuture()) {
+            $this->ensureToday($ticket);
+        }
         $ticket = DB::transaction(function () use ($ticket, $from, $apply) {
             $fresh = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
             abort_unless(in_array($fresh->status, $from, true), 409,
-                "A senha {$fresh->number} já mudou de estado: " . mb_strtolower(Ticket::STATUSES[$fresh->status]) . '.');
+                ($fresh->number ? "A senha {$fresh->number}" : 'A marcação') . " já mudou de estado: " . mb_strtolower(Ticket::STATUSES[$fresh->status]) . '.');
             $apply($fresh);
 
             return $fresh->fresh();
@@ -288,13 +299,6 @@ class TicketController extends Controller
     {
         abort_unless($user->isAdmin() || ($ticket->office_id && (int) $ticket->office_id === (int) $user->office_id), 403,
             'Esta senha não está no seu consultório.');
-    }
-
-    private function ensureNoOpenTicket(int $patientId, Specialty $specialty): void
-    {
-        $open = Ticket::today()->where('patient_id', $patientId)->where('specialty_id', $specialty->id)
-            ->whereIn('status', Ticket::OPEN)->first();
-        abort_if((bool) $open, 422, "Este paciente já tem a senha {$open?->number} em {$specialty->name}.");
     }
 
     private function announce(Ticket $ticket, string $destination, User $user): Call

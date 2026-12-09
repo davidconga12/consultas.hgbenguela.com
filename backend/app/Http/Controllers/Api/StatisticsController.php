@@ -45,8 +45,8 @@ class StatisticsController extends Controller
         $avg = fn(Collection $minutes) => $minutes->isEmpty() ? null : (int) round($minutes->avg());
 
         return [
-            'issued'      => $t->whereNotIn('status', ['anulado', 'reservado'])->count(),
-            'reserved'    => $t->where('status', 'reservado')->count(),   // tirou online e (ainda) não veio
+            'issued'      => $t->whereNotIn('status', ['anulado', 'marcado', 'reservado'])->count(),
+            'reserved'    => $t->whereIn('status', ['marcado', 'reservado'])->count(),   // marcou ou tirou online e (ainda) não veio
             'triage'      => $t->where('status', 'triagem')->count(),
             'waiting'     => $t->where('status', 'espera')->count(),
             'in_office'   => $t->whereIn('status', ['chamado', 'consulta'])->count(),

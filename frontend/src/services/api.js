@@ -70,6 +70,7 @@ export const getOnline       = ()            => api.get('/online')
 export const requestOnline   = data          => api.post('/online/request', data)
 export const confirmOnline   = data          => api.post('/online/confirm', data)
 export const getOnlineTicket = token         => api.get(`/online/tickets/${token}`)
+export const takeBooked      = token         => api.post(`/online/tickets/${token}/take`)
 export const arriveOnline    = (token, code) => api.post(`/online/tickets/${token}/arrive`, { code })
 export const cancelOnline    = token         => api.post(`/online/tickets/${token}/cancel`)
 export const getArrivalCode  = ()            => api.get('/arrival-code')
@@ -77,6 +78,11 @@ export const getArrivalCode  = ()            => api.get('/arrival-code')
 // BI: existe? de quem é? (AGT) · a recepção viu o documento
 export const checkBi   = bi => api.post('/bi-check', { bi })
 export const markBiSeen = id => api.post(`/patients/${id}/bi-seen`)
+
+// Marcações para outros dias
+export const getBookings      = params  => api.get('/bookings', { params })
+export const getSpecialtyDays = id      => api.get(`/specialties/${id}/days`)
+export const moveBooking      = (id, d) => api.post(`/tickets/${id}/move`, d)
 
 // Vagas
 export const getVacancies  = params => api.get('/vacancies', { params })

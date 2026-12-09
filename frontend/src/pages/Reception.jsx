@@ -9,16 +9,18 @@ import { Button, Card, Count, Empty, ErrorBox, Field, PageTitle, Spinner, Ticket
 import DuplicateWarning from '../components/DuplicateWarning'
 import ScanCard from '../components/CardScanner'
 import PatientForm from '../components/PatientForm'
+import { SpecialtyDays } from '../components/DayPicker'
 import SpecialtyFilter from '../components/SpecialtyFilter'
 import { EMPTY_PATIENT, cleanPatient } from '../utils/patient'
 import { parseCard } from '../utils/bi'
 import { PRIORITY_REASONS } from '../utils/triage'
+import { longDay, shortDay } from '../utils/days'
 import { printTicket } from '../utils/printTicket'
 
 const about = p => [p.age !== null && `${p.age} anos`, p.phone, p.bi, p.code].filter(Boolean).join(' · ')
 
 export default function Reception() {
-  const { data: tickets, error, reload, updatedAt } = useLive(() => getTickets({ status: 'reservado,triagem,espera,chamado,consulta,faltou' }))
+  const { data: tickets, error, reload, updatedAt } = useLive(() => getTickets({ status: 'marcado,reservado,triagem,espera,chamado,consulta,faltou' }))
   const { hospitalName, hospitalSubtitle } = useConfig()
   const { add } = useToast()
   const confirm = useConfirm()
@@ -27,6 +29,7 @@ export default function Reception() {
   const print = t => printTicket(t, hospitalName, hospitalSubtitle)
   const shown = (tickets ?? []).filter(t => !filter || String(t.specialty.id) === filter)
   const groups = [
+    ['Com consulta marcada, por chegar', shown.filter(t => t.status === 'marcado')],
     ['Tiraram pela internet, por chegar', shown.filter(t => t.status === 'reservado')],
     ['Aguardam triagem', shown.filter(t => t.status === 'triagem')],
     ['Em espera', shown.filter(t => t.status === 'espera')],
@@ -36,12 +39,13 @@ export default function Reception() {
 
   async function act(t, action) {
     if (action === 'cancel' && !(await confirm({
-      title: `Anular a senha ${t.number}?`, message: `${t.patient.name} sai da fila de ${t.specialty.name}.`,
-      confirmLabel: 'Anular senha', cancelLabel: 'Voltar', tone: 'danger',
+      title: t.number ? `Anular a senha ${t.number}?` : 'Anular esta marcação?', message: `${t.patient.name} sai da fila de ${t.specialty.name}.`,
+      confirmLabel: t.number ? 'Anular senha' : 'Anular marcação', cancelLabel: 'Voltar', tone: 'danger',
     }))) return
     try {
-      await ticketAction(t.id, action)
-      add({ type: 'success', title: { cancel: `Senha ${t.number} anulada`, arrive: `${t.number}: chegada confirmada`, requeue: `${t.number} voltou à fila` }[action] })
+      const { data } = await ticketAction(t.id, action)
+      if (action === 'arrive' && !t.number) print(data)   // a senha da consulta marcada sai agora
+      add({ type: 'success', title: { cancel: t.number ? `Senha ${t.number} anulada` : 'Marcação anulada', arrive: `${data.number}: chegada confirmada`, requeue: `${t.number} voltou à fila` }[action] })
     } catch (err) {
       add({ type: 'error', title: errorMessage(err) })
     }
@@ -72,13 +76,13 @@ export default function Reception() {
               <h3 className="text-sm font-semibold text-gray-600 border-b border-gray-100 pb-2">{title}<Count>{list.length}</Count></h3>
               <ul className="divide-y divide-gray-100">
                 {list.map(t => (
-                  <TicketRow key={t.id} ticket={t} showTriage={t.status === 'espera'} showWait={t.status !== 'reservado'}>
+                  <TicketRow key={t.id} ticket={t} showTriage={t.status === 'espera'} showWait={!['marcado', 'reservado'].includes(t.status)}>
                     {t.office && <span className="text-sm text-sky-800 font-medium">{t.office.name}</span>}
                     {t.patient.check_bi && <Button tone="plain" onClick={() => seen(t)} title="A AGT não confirmou este BI: confira o documento do paciente">⚠ Vi o BI</Button>}
-                    {t.status === 'reservado'
-                      ? <Button onClick={() => act(t, 'arrive')}>Chegou</Button>
+                    {['marcado', 'reservado'].includes(t.status)
+                      ? <Button onClick={() => act(t, 'arrive')}>{t.number ? 'Chegou' : 'Chegou, dar senha'}</Button>
                       : <Button tone="plain" onClick={() => print(t)} aria-label={`Imprimir a senha ${t.number}`}>Imprimir</Button>}
-                    {['reservado', 'triagem', 'espera'].includes(t.status) && <Button tone="danger" onClick={() => act(t, 'cancel')}>Anular</Button>}
+                    {['marcado', 'reservado', 'triagem', 'espera'].includes(t.status) && <Button tone="danger" onClick={() => act(t, 'cancel')}>Anular</Button>}
                     {t.status === 'faltou' && <Button onClick={() => act(t, 'requeue')}>Voltar à fila</Button>}
                   </TicketRow>
                 ))}
@@ -91,7 +95,7 @@ export default function Reception() {
   )
 }
 
-/** Procurar (ou registar) o paciente, escolher a especialidade, tirar a senha. */
+/** Procurar (ou registar) o paciente, escolher a especialidade, tirar a senha de hoje ou marcar outro dia. */
 function NewTicket({ onCreated, onPrint }) {
   const { user } = useAuth()
   const { specialties } = useConfig()
@@ -102,6 +106,8 @@ function NewTicket({ onCreated, onPrint }) {
   const [draft, setDraft] = useState(null)          // ficha nova
   const [specialtyId, setSpecialtyId] = useState('')
   const [priority, setPriority] = useState('')
+  const [later, setLater] = useState(false)         // marcar para outro dia
+  const [day, setDay] = useState(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [last, setLast] = useState(null)
@@ -135,6 +141,8 @@ function NewTicket({ onCreated, onPrint }) {
     setDraft(null)
     setSpecialtyId('')
     setPriority('')
+    setLater(false)
+    setDay(null)
     setSimilar(null)
     setError('')
   }
@@ -146,7 +154,7 @@ function NewTicket({ onCreated, onPrint }) {
     setError('')
     try {
       const { data } = await createTicket({
-        specialty_id: Number(specialtyId), priority_reason: priority || null,
+        specialty_id: Number(specialtyId), ...(later && { day }), priority_reason: priority || null,
         ...(who ? { patient_id: who.id } : { patient: cleanPatient(draft) }), ...answers,
       })
       setLast(data)
@@ -156,7 +164,7 @@ function NewTicket({ onCreated, onPrint }) {
       const data = err.response?.data
       if (data?.duplicates) setSimilar(data.duplicates)
       else if (data?.no_places) {
-        if (await confirm({ title: 'Não há vagas', message: `${data.message} Quer dar uma senha extra?`, confirmLabel: 'Dar senha extra', cancelLabel: 'Voltar', tone: 'dark' })) {
+        if (await confirm({ title: 'Não há vagas', message: `${data.message} ${later ? 'Quer marcar na mesma?' : 'Quer dar uma senha extra?'}`, confirmLabel: later ? 'Marcar extra' : 'Dar senha extra', cancelLabel: 'Voltar', tone: 'dark' })) {
           return submit(null, { ...answers, extra: true }, who)
         }
       } else setError(errorMessage(err))
@@ -166,11 +174,11 @@ function NewTicket({ onCreated, onPrint }) {
   }
 
   return (
-    <Card title="Nova senha">
+    <Card title="Nova senha ou marcação">
       {last && !patient && !draft && (
         <div className="mb-4 rounded-xl bg-sky-50 border border-sky-200 p-4 flex items-center justify-between gap-3">
           <div>
-            <p className="text-3xl font-black text-sky-900">{last.number}</p>
+            <p className={`font-black text-sky-900 ${last.number ? 'text-3xl' : 'text-lg leading-tight'}`}>{last.number ?? `Marcada para ${longDay(last.day)}`}</p>
             <p className="text-sm text-sky-900">{last.patient.name} · {last.specialty.name}</p>
           </div>
           <Button tone="plain" onClick={() => onPrint(last)} className="whitespace-nowrap">Reimprimir</Button>
@@ -215,11 +223,20 @@ function NewTicket({ onCreated, onPrint }) {
             : <PatientForm value={draft} onChange={setDraft} clinical={user.role !== 'recepcao'}
                 onUse={p => { setPatient(p); setDraft(null); setSimilar(null) }} />}
           <Field label="Especialidade">
-            <select required className={inputCls} value={specialtyId} onChange={e => setSpecialtyId(e.target.value)}>
+            <select required className={inputCls} value={specialtyId} onChange={e => { setSpecialtyId(e.target.value); setDay(null) }}>
               <option value="">Escolher…</option>
               {specialties.filter(s => s.active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>
+          <div role="group" aria-label="Para quando" className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100">
+            {[[false, 'Hoje'], [true, 'Outro dia']].map(([v, label]) => (
+              <button key={label} type="button" aria-pressed={later === v} onClick={() => setLater(v)}
+                className={`min-h-[44px] rounded-lg text-sm font-semibold ${later === v ? 'bg-white text-sky-800 shadow-sm' : 'text-gray-600'}`}>{label}</button>
+            ))}
+          </div>
+          {later && (specialtyId
+            ? <SpecialtyDays specialtyId={specialtyId} value={day} onChange={setDay} allowFull />
+            : <p className="text-sm text-gray-600">Escolha primeiro a especialidade para ver os dias.</p>)}
           <Field label="Atendimento prioritário">
             <select className={inputCls} value={priority} onChange={e => setPriority(e.target.value)}>
               <option value="">Não</option>
@@ -231,7 +248,9 @@ function NewTicket({ onCreated, onPrint }) {
             onCreate={() => { setSimilar(null); submit(null, { duplicate_ok: true }) }} />}
           <div className="flex gap-3">
             <Button tone="plain" onClick={reset}>Cancelar</Button>
-            <Button type="submit" disabled={saving} className="flex-1">{saving ? 'A tirar a senha…' : 'Tirar senha'}</Button>
+            <Button type="submit" disabled={saving || (later && !day)} className="flex-1">
+              {saving ? 'A gravar…' : !later ? 'Tirar senha' : day ? `Marcar para ${shortDay(day)}` : 'Escolha o dia'}
+            </Button>
           </div>
         </form>
       )}

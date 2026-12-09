@@ -156,7 +156,7 @@ function CrudCard({ title, item, masculine, api, blank, describe, fields, toPayl
 
 const GENERAL_KEYS = ['hospital_name', 'hospital_subtitle', 'call_announce_times', 'session_idle_minutes', 'panel_name_mode', 'panel_notice', 'triage_required']
 
-const ONLINE_KEYS = ['online_enabled', 'online_percent', 'online_from', 'online_until']
+const ONLINE_KEYS = ['online_enabled', 'online_percent', 'online_from', 'online_until', 'online_days', 'sms_reminder']
 
 function OnlineTickets() {
   const { settings, setSettings } = useConfig()
@@ -182,15 +182,22 @@ function OnlineTickets() {
       <form onSubmit={submit} className="space-y-4">
         <label className="flex items-start gap-3 text-sm py-2">
           <input type="checkbox" className={checkbox} checked={form.online_enabled} onChange={e => set({ online_enabled: e.target.checked })} />
-          <span>Deixar tirar senhas pela internet<span className="block text-xs text-gray-500">Em <a className="font-mono text-sky-700 underline" href="/senhas" target="_blank" rel="noopener noreferrer">{window.location.host}/senhas</a></span></span>
+          <span>Deixar tirar senhas e marcar consultas pela internet<span className="block text-xs text-gray-500">Em <a className="font-mono text-sky-700 underline" href="/senhas" target="_blank" rel="noopener noreferrer">{window.location.host}/senhas</a></span></span>
         </label>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Abrem às"><input required type="time" className={inputCls} value={form.online_from} onChange={e => set({ online_from: e.target.value })} /></Field>
-          <Field label="Fecham às"><input required type="time" className={inputCls} value={form.online_until} onChange={e => set({ online_until: e.target.value })} /></Field>
+          <Field label="Senhas do dia abrem às"><input required type="time" className={inputCls} value={form.online_from} onChange={e => set({ online_from: e.target.value })} /></Field>
+          <Field label="E fecham às"><input required type="time" className={inputCls} value={form.online_until} onChange={e => set({ online_until: e.target.value })} /></Field>
         </div>
         <Field label="Parte das vagas do dia (%)" hint="O resto fica para quem vem à recepção">
           <input required type="number" min={0} max={100} className={inputCls} value={form.online_percent} onChange={e => set({ online_percent: e.target.value })} />
         </Field>
+        <Field label="Marcar consultas até quantos dias antes" hint="0 = só senhas para o próprio dia">
+          <input required type="number" min={0} max={90} className={inputCls} value={form.online_days} onChange={e => set({ online_days: e.target.value })} />
+        </Field>
+        <label className="flex items-start gap-3 text-sm py-2">
+          <input type="checkbox" className={checkbox} checked={form.sms_reminder} onChange={e => set({ sms_reminder: e.target.checked })} />
+          <span>Lembrar por SMS na véspera<span className="block text-xs text-gray-500">A quem tem consulta marcada, pela internet ou na recepção</span></span>
+        </label>
         <Button type="submit">Gravar</Button>
       </form>
     </Card>

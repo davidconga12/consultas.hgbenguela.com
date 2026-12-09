@@ -147,7 +147,7 @@ export function TicketRow({ ticket, children, showTriage = true, showWait = true
       <div className="flex-1 min-w-[11rem]">
         <p className="font-semibold text-gray-800 leading-tight">{p.name}</p>
         <p className="text-sm text-gray-500 mt-0.5">
-          <span className="font-mono font-bold text-sky-800">{ticket.number}</span>
+          <span className="font-mono font-bold text-sky-800">{ticket.number ?? 'Marcada'}</span>
           {[p.age !== null && `${p.age} anos`, ticket.specialty.name, ticket.priority_label, ticket.source === 'online' && 'online', ticket.absences > 0 && 'já faltou 1 vez']
             .filter(Boolean).map(x => ` · ${x}`)}
         </p>

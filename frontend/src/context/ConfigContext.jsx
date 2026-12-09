@@ -14,6 +14,8 @@ const DEFAULTS = {
   online_percent: 50,
   online_from: '06:00',
   online_until: '12:00',
+  online_days: 30,
+  sms_reminder: true,
 }
 
 const ConfigContext = createContext(null)

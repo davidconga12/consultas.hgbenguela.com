@@ -21,6 +21,7 @@ import PatientDetail from './pages/PatientDetail'
 import Users from './pages/Users'
 import Settings from './pages/Settings'
 import Vacancies from './pages/Vacancies'
+import Bookings from './pages/Bookings'
 import EntranceQr from './pages/EntranceQr'
 import TestBi from './pages/TestBi'
 import TakeTicket from './pages/TakeTicket'
@@ -70,6 +71,7 @@ export default function App() {
                 <Route path="/pacientes"       element={protect(<Patients />, '/pacientes')} />
                 <Route path="/pacientes/:id"   element={protect(<PatientDetail />)} />
                 <Route path="/vagas"           element={protect(<Vacancies />, '/vagas')} />
+                <Route path="/marcacoes"       element={protect(<Bookings />, '/marcacoes')} />
                 <Route path="/qr-entrada"      element={protect(<EntranceQr />, '/qr-entrada')} />
                 <Route path="/testar-bi"       element={protect(<TestBi />, '/testar-bi')} />
                 <Route path="/utilizadores"    element={protect(<Users />, '/utilizadores')} />
