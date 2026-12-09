@@ -50,6 +50,14 @@ O BI é confirmado na consulta pública de NIF da AGT (`app/Support/BiRegistry.p
 - Só uma parte das vagas do dia vai para a internet (por omissão 50%). Horário e percentagem em Configurações.
 - SMS pela MaisSMS: `MAISSMS_API_KEY` no `.env` do servidor, com um máximo diário em `MAISSMS_DAILY_LIMIT`. Sem chave, no computador de desenvolvimento, nada é enviado e o código aparece no ecrã. Em produção, sem chave, as senhas online ficam fechadas.
 
+## Consultas marcadas
+
+- Em `/senhas` (até 30 dias antes, em Configurações), na Recepção ("Outro dia") ou pelo médico ao concluir ("Precisa de nova consulta"). Guarda a vaga do dia: balcão, internet e marcações contam nas mesmas vagas.
+- A marcação não tem número (`marcado`). A senha tira-se no próprio dia: na página do paciente, com o QR da entrada ou na recepção, e é ela que conta para a ordem.
+- Uma marcação activa por paciente e especialidade; até três por telemóvel.
+- `/marcacoes`: ver por dia, mudar, anular. Avisa quando um dia com marcações fica sem consultas.
+- `php artisan lembretes` manda o SMS da véspera. Às 10h e às 16h, se o servidor tiver no cron do utilizador do site: `* * * * * cd /pasta/backend && php artisan schedule:run`.
+
 ## Testes
 
 Em `backend/`: `php artisan test`. Em `frontend/`: `npm run build` (precisa de `VITE_REVERB_APP_KEY`, igual a `REVERB_APP_KEY` do backend).
@@ -72,6 +80,5 @@ Nunca use o `DemoSeeder` em produção (o próprio recusa correr fora do ambient
 
 ## Por fazer
 
-1. Agendamento
-2. SMS "está quase na sua vez" e hora de saída estimada com GPS
-3. Quiosque nos tablets (tirar senha no hospital) e app do pessoal
+1. SMS "está quase na sua vez" e hora de saída estimada com GPS
+2. Quiosque nos tablets (tirar senha no hospital) e app do pessoal
