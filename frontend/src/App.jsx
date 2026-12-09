@@ -20,6 +20,7 @@ import Patients from './pages/Patients'
 import PatientDetail from './pages/PatientDetail'
 import Users from './pages/Users'
 import Settings from './pages/Settings'
+import Vacancies from './pages/Vacancies'
 import EntranceQr from './pages/EntranceQr'
 import TakeTicket from './pages/TakeTicket'
 import MyTicket from './pages/MyTicket'
@@ -67,6 +68,7 @@ export default function App() {
                 <Route path="/consultorio"     element={protect(<Consultation />, '/consultorio')} />
                 <Route path="/pacientes"       element={protect(<Patients />, '/pacientes')} />
                 <Route path="/pacientes/:id"   element={protect(<PatientDetail />)} />
+                <Route path="/vagas"           element={protect(<Vacancies />, '/vagas')} />
                 <Route path="/qr-entrada"      element={protect(<EntranceQr />, '/qr-entrada')} />
                 <Route path="/utilizadores"    element={protect(<Users />, '/utilizadores')} />
                 <Route path="/configuracoes"   element={protect(<Settings />, '/configuracoes')} />

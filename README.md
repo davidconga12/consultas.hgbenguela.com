@@ -20,11 +20,30 @@ Para voltar aos dados iniciais: `php artisan migrate:fresh --force` e `php artis
 - Um consultório só chama as suas especialidades e um paciente de cada vez. Quem decide é o servidor (`TicketController::next`).
 - A recepção não vê dados clínicos. O médico só abre fichas de quem chamou. O painel só recebe a senha e o nome abreviado.
 
+## Vagas
+
+Cada especialidade tem as vagas normais de segunda a domingo (Configurações). Um dia diferente muda-se em `/vagas`: menos vagas, dia extra ou fechado com motivo, que os pacientes vêem.
+As senhas do balcão e da internet gastam as mesmas vagas; um encaminhamento interno não. Esgotadas, a recepção só dá senha extra se o confirmar, e fica registado.
+
+## Fichas repetidas
+
+O BI é gravado sempre da mesma forma e não se repete. Ao registar alguém com o mesmo nome e a mesma data de nascimento ou telefone, o sistema mostra a ficha que já existe. 
+
+## Verificação do BI
+
+O BI é confirmado na consulta pública de NIF da AGT (`app/Support/BiRegistry.php`): para uma pessoa, o NIF é o número do BI. Não há API oficial, por isso o programa preenche o formulário público; se o portal mudar ou estiver em baixo, ninguém fica sem senha.
+
+- Na internet: BI inexistente ou de outra pessoa é recusado. Crianças sem registo passam.
+- Sem resposta da AGT: a senha sai e a recepção vê "⚠ Vi o BI" para conferir o documento.
+- Na recepção: "Verificar" mostra o titular e se já tem ficha.
+- Desliga-se com `AGT_BI_CHECK=false`.
+
 ## Senhas online
 
 - O paciente abre `/senhas`, escolhe a especialidade e confirma o telemóvel com um código por SMS. Acompanha a vez em `/senha/{token}`, sem instalar nada. O talão impresso no balcão traz um QR para a mesma página.
 - A senha fica `reservado` até o paciente chegar. Confirma-se com o QR da entrada (`/qr-entrada`, muda todos os dias) ou na recepção, em "Chegou". Guarda o lugar da hora a que foi tirada.
-- Uma senha activa por telemóvel. Só uma parte das consultas do dia vai para a internet (por omissão 50%). Horário e percentagem em Configurações.
+- Uma senha activa por telemóvel e por paciente. O BI é obrigatório (menos para crianças) e identifica a ficha: com outro telemóvel, o mesmo BI não tira segunda senha.
+- Só uma parte das vagas do dia vai para a internet (por omissão 50%). Horário e percentagem em Configurações.
 - SMS pela MaisSMS: `MAISSMS_API_KEY` no `.env` do servidor, com um máximo diário em `MAISSMS_DAILY_LIMIT`. Sem chave, no computador de desenvolvimento, nada é enviado e o código aparece no ecrã. Em produção, sem chave, as senhas online ficam fechadas.
 
 ## Testes

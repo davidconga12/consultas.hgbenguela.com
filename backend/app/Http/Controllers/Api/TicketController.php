@@ -10,6 +10,8 @@ use App\Models\Specialty;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Painel;
+use App\Support\Vagas;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -52,17 +54,30 @@ class TicketController extends Controller
             'patient'         => 'required_without:patient_id|array',
         ]);
         $new = empty($data['patient_id'])
-            ? PatientController::allowed($request, validator((array) $request->input('patient'), PatientController::rules(), PatientController::MESSAGES)->validate())
+            ? PatientController::allowed($request, validator((array) $request->input('patient'), PatientController::rules())->validate())
             : null;
         $specialty = Specialty::findOrFail($data['specialty_id']);
+        if ($new) {
+            PatientController::ensureNotDuplicate($request, $new);
+        }
 
-        $ticket = DB::transaction(function () use ($data, $new, $specialty) {
+        $extra = false;
+        $ticket = DB::transaction(function () use ($request, $data, $new, $specialty, &$extra) {
+            Specialty::whereKey($specialty->id)->lockForUpdate()->first();
+            // Sem vagas, a recepção ainda pode dar uma senha extra, mas decide-o de propósito
+            $day = Vagas::day($specialty);
+            $extra = $day['taken'] >= $day['places'];
+            if ($extra && ! $request->boolean('extra')) {
+                throw new HttpResponseException(response()->json(['no_places' => true, 'message' => $day['places'] === 0
+                    ? "Hoje não há consultas de {$specialty->name}" . ($day['note'] ? ": {$day['note']}." : '.')
+                    : "As {$day['places']} vagas de hoje em {$specialty->name} estão ocupadas."], 409));
+            }
             $patient = $new ? Patient::create($new) : Patient::whereKey($data['patient_id'])->lockForUpdate()->firstOrFail();
             $this->ensureNoOpenTicket($patient->id, $specialty);
 
             return Ticket::issue($specialty, $patient, ['priority_reason' => $data['priority_reason'] ?? null]);
         });
-        $ticket->log('Senha tirada no balcão', $request->user());
+        $ticket->log($extra ? 'Senha extra (sem vagas) tirada no balcão' : 'Senha tirada no balcão', $request->user());
         Painel::changed();
 
         return response()->json($ticket->fresh()->present($request->user()), 201);

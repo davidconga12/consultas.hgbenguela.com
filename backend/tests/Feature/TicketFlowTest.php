@@ -25,6 +25,7 @@ class TicketFlowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->travelTo(now()->next('Tuesday')->setTime(9, 0));   // ao fim-de-semana não há vagas
         $this->car = Specialty::create(['name' => 'Cardiologia', 'code' => 'CAR']);
         $this->ort = Specialty::create(['name' => 'Ortopedia', 'code' => 'ORT']);
         $this->office = Office::create(['name' => 'Consultório 1']);

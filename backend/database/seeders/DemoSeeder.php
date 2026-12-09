@@ -21,9 +21,11 @@ class DemoSeeder extends Seeder
             User::firstOrCreate(['email' => "{$role}@demo.local"], ['name' => $name, 'password' => 'demo1234', 'role' => $role]);
         }
 
-        foreach (['online_enabled' => '1', 'online_from' => '00:00', 'online_until' => '23:59', 'online_weekends' => '1'] as $key => $value) {
+        foreach (['online_enabled' => '1', 'online_from' => '00:00', 'online_until' => '23:59'] as $key => $value) {
             Setting::set($key, $value);
         }
+
+        Specialty::query()->get()->each->update(['week' => array_fill(0, 7, 30)]);   // para experimentar também ao fim-de-semana
 
         $cores = ['verde', 'amarelo', 'verde', 'laranja', null, 'azul', 'verde', null];
         foreach (['Ana Exemplo Um', 'Bento Exemplo Dois', 'Carla Exemplo Três', 'Dário Exemplo Quatro', 'Elsa Exemplo Cinco', 'Filipe Exemplo Seis', 'Graça Exemplo Sete', 'Hélder Exemplo Oito'] as $i => $name) {

@@ -1,3 +1,4 @@
+import BiField from './BiField'
 import { Field, inputCls } from './ui'
 
 /** Campos da ficha. `clinical`: mostra também os dados clínicos (a recepção não os vê). */
@@ -11,7 +12,7 @@ export default function PatientForm({ value, onChange, clinical }) {
         <select {...bind('sex')}><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select>
       </Field>
       <Field label="Telefone"><input type="tel" maxLength={20} {...bind('phone')} /></Field>
-      <Field label="N.º do BI"><input maxLength={20} {...bind('bi')} /></Field>
+      <BiField value={value.bi ?? ''} name={value.name} onChange={bi => onChange({ ...value, bi })} onName={name => onChange({ ...value, name })} />
       <Field label="Morada" className="sm:col-span-2"><input maxLength={500} {...bind('address')} /></Field>
       <Field label="Acompanhante"><input maxLength={255} {...bind('companion_name')} /></Field>
       <Field label="Telefone do acompanhante"><input type="tel" maxLength={20} {...bind('companion_phone')} /></Field>

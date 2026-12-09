@@ -5,21 +5,27 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Patient;
 use App\Models\Ticket;
+use App\Support\Bi;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class PatientController extends Controller
 {
     private const CLINICAL = ['blood_type', 'allergies', 'notes'];
 
-    public const MESSAGES = ['bi.unique' => 'Já existe um paciente com este BI. Procure-o pelo número do BI.'];
+    private const SAME_BI = 'Já existe um paciente com este BI. Procure-o pelo número do BI.';
 
     public static function rules(?Patient $patient = null): array
     {
         return [
             'name'            => [...($patient ? ['sometimes'] : []), 'required', 'string', 'max:255'],
-            'bi'              => ['nullable', 'string', 'max:20', Rule::unique('patients', 'bi')->ignore($patient?->id)],
+            // Compara-se já limpo: "001234567 ba 012" e "001234567BA012" são o mesmo BI
+            'bi'              => ['nullable', 'string', 'max:20', function (string $a, mixed $value, \Closure $fail) use ($patient) {
+                if (Patient::where('bi', Bi::clean($value))->when($patient, fn($q) => $q->whereKeyNot($patient->id))->exists()) {
+                    $fail(self::SAME_BI);
+                }
+            }],
             'birth_date'      => 'nullable|date|before_or_equal:today|after:1900-01-01',
             'sex'             => 'nullable|in:F,M',
             'phone'           => 'nullable|string|max:20',
@@ -41,7 +47,7 @@ class PatientController extends Controller
                 $q->where(fn($q) => $q
                     ->whereRaw("name LIKE ? ESCAPE '!'", [$like])
                     ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$like])
-                    ->orWhere('bi', $search)
+                    ->orWhere('bi', Bi::clean($search))
                     ->orWhere('code', strtoupper($search)));
             })
             ->orderByDesc('updated_at')->orderByDesc('id')
@@ -54,7 +60,9 @@ class PatientController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $patient = Patient::create(self::allowed($request, $request->validate(self::rules(), self::MESSAGES)));
+        $data = self::allowed($request, $request->validate(self::rules()));
+        self::ensureNotDuplicate($request, $data);
+        $patient = Patient::create($data);
 
         return response()->json($this->present($patient, $request), 201);
     }
@@ -73,7 +81,7 @@ class PatientController extends Controller
 
     public function update(Request $request, Patient $patient): JsonResponse
     {
-        $patient->update(self::allowed($request, $request->validate(self::rules($patient), self::MESSAGES)));
+        $patient->update(self::allowed($request, $request->validate(self::rules($patient))));
 
         return response()->json($this->present($patient, $request));
     }
@@ -84,6 +92,18 @@ class PatientController extends Controller
         $patient->delete();
 
         return response()->json(null, 204);
+    }
+
+    /** Pára antes de criar uma ficha repetida; quem regista confirma com "duplicate_ok" que é outra pessoa. */
+    public static function ensureNotDuplicate(Request $request, array $data): void
+    {
+        if ($request->boolean('duplicate_ok') || ($similar = Patient::similar($data))->isEmpty()) {
+            return;
+        }
+        throw new HttpResponseException(response()->json([
+            'message'    => 'Já existe uma ficha com este nome.',
+            'duplicates' => $similar->take(5)->map(fn(Patient $p) => $p->only(['id', 'code', 'name', 'age', 'phone', 'bi', 'birth_date']))->values(),
+        ], 409));
     }
 
     /** A recepção grava a identificação, não os dados clínicos. */

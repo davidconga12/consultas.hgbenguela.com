@@ -28,6 +28,12 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Consulta pública de NIF da AGT, para confirmar que o BI existe
+    'agt' => [
+        'enabled' => (bool) env('AGT_BI_CHECK', true),
+        'url'     => env('AGT_BI_URL', 'https://portaldocontribuinte.minfin.gov.ao/consultar-nif-do-contribuinte'),
+    ],
+
     // SMS (conta do hospital na MaisSMS). A chave só existe no servidor.
     'maissms' => [
         'url'         => env('MAISSMS_API_URL', 'https://app.maissms.com/api/v1/messages'),

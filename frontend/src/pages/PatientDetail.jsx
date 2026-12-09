@@ -58,7 +58,7 @@ export default function PatientDetail() {
     ['Idade', patient.age !== null && `${patient.age} anos (${date(patient.birth_date)})`],
     ['Sexo', { F: 'Feminino', M: 'Masculino' }[patient.sex]],
     ['Telefone', patient.phone],
-    ['BI', patient.bi],
+    ['BI', patient.bi && `${patient.bi}${{ confirmado: ' ✓ confirmado na AGT', documento: ' ✓ documento visto', nao_encontrado: ' ⚠ não encontrado na AGT' }[patient.bi_status] ?? ''}`],
     ['Morada', patient.address],
     ['Acompanhante', [patient.companion_name, patient.companion_phone].filter(Boolean).join(' · ')],
     ...(clinical ? [['Grupo sanguíneo', patient.blood_type], ['Observações', patient.notes]] : []),

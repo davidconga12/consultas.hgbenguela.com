@@ -2,7 +2,12 @@
 
 namespace App\Models;
 
+use App\Support\Bi;
+use App\Support\BiRegistry;
+use App\Support\Sms;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class Patient extends Model
 {
@@ -24,6 +29,48 @@ class Patient extends Model
             } while (static::where('code', $code)->exists());
             $patient->code = $code;
         });
+
+        // Um BI novo na ficha começa com o que a AGT disse dele, se já foi consultado
+        static::saving(function (Patient $patient) {
+            if ($patient->isDirty('bi')) {
+                $known = BiRegistry::known(Bi::parse($patient->bi));
+                $wrongName = ($known['name'] ?? null) && ! BiRegistry::sameName($patient->name, $known['name']);
+                $patient->bi_status = $wrongName ? null : ($known['status'] ?? null);
+            }
+        });
+    }
+
+    public function setBiAttribute(?string $value): void
+    {
+        $this->attributes['bi'] = Bi::clean($value);
+    }
+
+    /** "Maria João  Silva" e "maria joao silva" são o mesmo nome. */
+    public static function plainName(?string $name): string
+    {
+        return Str::of((string) $name)->ascii()->lower()->squish()->toString();
+    }
+
+    /** Fichas que podem ser a mesma pessoa: nome igual e a mesma data de nascimento ou telefone. */
+    public static function similar(array $data): Collection
+    {
+        $name = self::plainName($data['name'] ?? '');
+        $phone = Sms::phone($data['phone'] ?? null);
+        $birth = $data['birth_date'] ?? null;
+        preg_match('/^[a-z]{1,4}/i', trim((string) ($data['name'] ?? '')), $start);   // até ao 1.º acento, para a base de dados filtrar
+
+        if (! $birth && ! $phone) {
+            return collect();
+        }
+
+        return self::query()
+            ->where(fn($q) => $q->when($birth, fn($q) => $q->orWhereDate('birth_date', $birth))->when($phone, fn($q) => $q->orWhere('name', 'like', ($start[0] ?? '') . '%')))
+            ->get()
+            ->filter(fn(self $p) => self::plainName($p->name) === $name
+                // Dois BI diferentes são duas pessoas
+                && ! (Bi::parse($p->bi) && Bi::parse($data['bi'] ?? null) && Bi::parse($p->bi) !== Bi::parse($data['bi']))
+                && (($birth && $p->birth_date?->toDateString() === date('Y-m-d', strtotime($birth))) || ($phone && Sms::phone($p->phone) === $phone)))
+            ->values();
     }
 
     public function tickets()

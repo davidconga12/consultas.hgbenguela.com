@@ -10,12 +10,26 @@ return new class extends Migration
     {
         Schema::table('specialties', function (Blueprint $table) {
             $table->boolean('online')->default(true);
-            $table->unsignedSmallInteger('daily_places')->default(30);   // consultas por dia; a parte online é uma percentagem
+            $table->json('week')->nullable();                               // vagas normais, de segunda a domingo
         });
 
         Schema::table('tickets', function (Blueprint $table) {
             $table->string('token', 24)->nullable()->unique();            // endereço da página da senha: /senha/{token}
             $table->string('phone', 9)->nullable()->index();              // telemóvel confirmado por SMS (senhas online)
+        });
+
+        // confirmado (AGT) | nao_encontrado (AGT) | documento (visto na recepção) | null = por confirmar
+        Schema::table('patients', fn(Blueprint $table) => $table->string('bi_status', 20)->nullable());
+
+        // Dias com vagas diferentes do normal
+        Schema::create('vacancies', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('specialty_id')->constrained()->cascadeOnDelete();
+            $table->date('day');
+            $table->unsignedSmallInteger('places');                       // 0 = não há consultas
+            $table->string('note', 120)->nullable();                      // aparece aos pacientes
+            $table->timestamps();
+            $table->unique(['specialty_id', 'day']);
         });
 
         // Pedido de senha online à espera do código recebido por SMS
@@ -46,11 +60,13 @@ return new class extends Migration
     {
         Schema::dropIfExists('sms_messages');
         Schema::dropIfExists('online_requests');
+        Schema::dropIfExists('vacancies');
         Schema::table('tickets', function (Blueprint $table) {
             $table->dropUnique(['token']);
             $table->dropIndex(['phone']);
             $table->dropColumn(['token', 'phone']);
         });
-        Schema::table('specialties', fn(Blueprint $table) => $table->dropColumn(['online', 'daily_places']));
+        Schema::table('patients', fn(Blueprint $table) => $table->dropColumn('bi_status'));
+        Schema::table('specialties', fn(Blueprint $table) => $table->dropColumn(['online', 'week']));
     }
 };

@@ -7,14 +7,20 @@ use App\Models\OnlineRequest;
 use App\Models\Patient;
 use App\Models\Specialty;
 use App\Models\Ticket;
+use App\Support\Bi;
+use App\Support\BiRegistry;
 use App\Support\Estimate;
 use App\Support\Online;
 use App\Support\Painel;
 use App\Support\Sms;
+use App\Support\Vagas;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -30,12 +36,18 @@ class OnlineController extends Controller
 
     public function index(): JsonResponse
     {
+        $specialties = Specialty::where('active', true)->where('online', true)->orderBy('name')->get();
+        $days = Vagas::between($specialties, today(), today());
+        $waiting = Ticket::today()->whereIn('status', ['triagem', 'espera'])->selectRaw('specialty_id, count(*) as n')->groupBy('specialty_id')->pluck('n', 'specialty_id');
+
         return response()->json([
             'closed'      => Online::closedReason(),
-            'specialties' => Specialty::where('active', true)->where('online', true)->orderBy('name')->get()->map(fn(Specialty $s) => [
-                'id' => $s->id, 'name' => $s->name, 'places' => Online::placesLeft($s),
-                'waiting' => Ticket::today()->where('specialty_id', $s->id)->whereIn('status', ['triagem', 'espera'])->count(),
-            ]),
+            'specialties' => $specialties->map(function (Specialty $s) use ($days, $waiting) {
+                $day = $days[$s->id][today()->toDateString()];
+
+                return ['id' => $s->id, 'name' => $s->name, 'places' => $day['online_left'], 'waiting' => (int) ($waiting[$s->id] ?? 0),
+                    'no_clinic' => $day['places'] === 0, 'note' => $day['note']];
+            }),
         ]);
     }
 
@@ -47,20 +59,31 @@ class OnlineController extends Controller
             'specialty_id'    => ['required', Rule::exists('specialties', 'id')->where('active', true)->where('online', true)],
             'name'            => ['required', 'string', 'max:120', 'regex:/\pL{2,}\s+\pL{2,}/u'],
             'birth_date'      => 'required|date|after:1900-01-01|before_or_equal:today',
+            'bi'              => 'nullable|string|max:20',
+            'no_bi'           => 'boolean',
             'phone'           => 'required|string|max:20',
             'priority_reason' => ['nullable', Rule::in(array_keys(Ticket::PRIORITY_REASONS))],
         ], ['name.regex' => 'Escreva o nome e o apelido do paciente.', 'birth_date.*' => 'Verifique a data de nascimento.']);
         $phone = Sms::phone($data['phone']);
         abort_unless((bool) $phone, 422, 'Escreva um número de telemóvel angolano, por exemplo 923 000 000.');
+        // Crianças podem ainda não ter BI; um adulto sem BI é atendido na recepção
+        $bi = Bi::parse($data['bi'] ?? null);
+        $birth = Carbon::parse($data['birth_date']);
+        abort_if(! $bi && ! ($data['no_bi'] ?? false), 422, 'O número do BI tem 9 números, 2 letras e 3 números, por exemplo 001234567BA012.');
+        abort_if(! $bi && $birth->age >= 18, 422, 'Para adultos é preciso o BI. Sem BI, tire a senha na recepção.');
         $this->ensurePlaces(Specialty::findOrFail($data['specialty_id']));
         abort_if(OnlineRequest::where('phone', $phone)->where('created_at', '>', now()->subHour())->count() >= self::CODES_PER_HOUR, 429,
             'Já pediu vários códigos. Espere uma hora ou dirija-se à recepção.');
+
+        if ($bi) {
+            $this->checkBi($bi, $data['name'], $phone, $birth->age < 18);
+        }
 
         OnlineRequest::where('created_at', '<', now()->subDay())->delete();
         $code = (string) random_int(100000, 999999);
         $pending = OnlineRequest::create([
             'token' => Str::random(40), 'phone' => $phone, 'code_hash' => Hash::make($code),
-            'data' => ['phone' => $phone] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
+            'data' => ['phone' => $phone, 'bi' => $bi, 'birth_date' => $birth->toDateString()] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
         ]);
         // Sem acentos: com eles o SMS passa a metade do tamanho
         $sent = Sms::send($phone, "Hospital Geral de Benguela: o seu codigo e {$code}. Vale " . self::CODE_MINUTES . ' minutos. Nao o diga a ninguem.', 'codigo');
@@ -97,8 +120,10 @@ class OnlineController extends Controller
             abort_if($mine()->count() >= self::TICKETS_PER_DAY, 422, 'Já tirou várias senhas hoje com este telemóvel. Dirija-se à recepção.');
 
             $patient = $this->patient($pending->data);
-            $desk = Ticket::today()->where('patient_id', $patient->id)->where('specialty_id', $specialty->id)->whereIn('status', Ticket::OPEN)->exists();
-            abort_if($desk, 422, "Este paciente já tem uma senha de hoje em {$specialty->name}. Confirme na recepção.");
+            // Uma senha por paciente, mesmo que use outro telemóvel: nenhuma activa, nem outra hoje na mesma especialidade
+            $has = Ticket::today()->where('patient_id', $patient->id)->where('status', '!=', 'anulado')
+                ->where(fn($q) => $q->whereIn('status', Ticket::OPEN)->orWhere('specialty_id', $specialty->id))->exists();
+            abort_if($has, 422, 'Este paciente já tem uma senha para hoje. Se precisar de outra, fale com a recepção.');
 
             $ticket = Ticket::issue($specialty, $patient, [
                 'status' => 'reservado', 'source' => 'online', 'phone' => $pending->phone,
@@ -152,6 +177,18 @@ class OnlineController extends Controller
         return response()->json($this->present($ticket->fresh()));
     }
 
+    /** O BI tem de existir e ser de quem se diz. Nunca se mostra o nome que está no BI. */
+    private function checkBi(string $bi, string $name, string $phone, bool $minor): void
+    {
+        // Ninguém anda a experimentar números e nomes até acertar
+        abort_unless(RateLimiter::attempt("bi-online|{$phone}", 8, fn() => true, 3600), 429, 'Demasiadas tentativas. Espere uma hora ou dirija-se à recepção.');
+        $found = BiRegistry::lookup($bi);
+        // Muitas crianças ainda não estão no registo da AGT
+        abort_if($found['status'] === BiRegistry::MISSING && ! $minor, 422, 'Este BI não foi encontrado. Verifique o número. Se estiver certo, tire a senha na recepção.');
+        abort_if($found['status'] === BiRegistry::FOUND && ! BiRegistry::sameName($name, $found['name']), 422,
+            'O nome não corresponde a este BI. Escreva-o como está no documento.');
+    }
+
     private function find(string $token): Ticket
     {
         $ticket = Ticket::with(['specialty', 'patient', 'office'])->where('token', $token)->first();
@@ -193,14 +230,34 @@ class OnlineController extends Controller
         ];
     }
 
-    /** A ficha já existe só se coincidirem telemóvel, nome e data de nascimento; na dúvida, ficha nova. */
+    /**
+     * A ficha do paciente. O BI manda: um BI, uma ficha. Quando os dados não batem
+     * certo com a ficha, é a recepção que esclarece, com o documento à frente.
+     */
     private function patient(array $data): Patient
     {
-        $plain = fn(string $name) => Str::of($name)->ascii()->lower()->squish()->toString();
-        $match = Patient::whereDate('birth_date', $data['birth_date'])->get()
-            ->first(fn(Patient $p) => Sms::phone($p->phone) === $data['phone'] && $plain($p->name) === $plain($data['name']));
+        $ask = 'Os dados não coincidem com a ficha que temos. Confirme na recepção, com o BI do paciente.';
+        $same = fn(Patient $p) => Patient::plainName($p->name) === Patient::plainName($data['name']);
 
-        return $match ?? Patient::create(['name' => Str::squish($data['name']), 'birth_date' => $data['birth_date'], 'phone' => $data['phone']]);
+        if ($data['bi'] && ($file = Patient::where('bi', $data['bi'])->first())) {
+            $ok = $file->birth_date ? $file->birth_date->toDateString() === $data['birth_date'] : $same($file);
+            abort_unless($ok, 422, $ask);
+
+            return $file;
+        }
+        // Sem BI na ficha: só é a mesma pessoa se coincidirem nome, data de nascimento e telemóvel
+        $file = Patient::whereDate('birth_date', $data['birth_date'])->get()
+            ->first(fn(Patient $p) => $same($p) && Sms::phone($p->phone) === $data['phone']);
+        if ($file) {
+            abort_if($data['bi'] && Bi::parse($file->bi), 422, $ask);   // a ficha tem outro BI
+            if ($data['bi'] && ! $file->bi) {
+                $file->update(['bi' => $data['bi']]);
+            }
+
+            return $file;
+        }
+
+        return Patient::create(['name' => Str::squish($data['name'])] + Arr::only($data, ['bi', 'birth_date', 'phone']));
     }
 
     private function ensureOpen(): void

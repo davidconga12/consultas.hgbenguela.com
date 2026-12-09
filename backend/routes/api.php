@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BiController;
 use App\Http\Controllers\Api\DisplayController;
 use App\Http\Controllers\Api\KioskManifestController;
 use App\Http\Controllers\Api\OfficeController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\StatisticsController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\TvPairingController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\VacancyController;
 use Illuminate\Support\Facades\Route;
 
 // Limites por minuto: o 3.º valor dá a cada rota o seu contador. Sem ele o Laravel soma tudo
@@ -64,6 +66,9 @@ Route::prefix('v1')->group(function () {
             Route::post('patients', [PatientController::class, 'store']);
             Route::put('patients/{patient}', [PatientController::class, 'update']);
             Route::post('tickets', [TicketController::class, 'store']);
+            Route::post('bi-check', [BiController::class, 'check'])->middleware('throttle:30,1,bi-check');
+            Route::post('patients/{patient}/bi-seen', [BiController::class, 'seen']);
+            Route::get('vacancies', [VacancyController::class, 'index']);
             Route::get('arrival-code', [SettingController::class, 'arrivalCode']);
             Route::post('tickets/{ticket}/arrive', [TicketController::class, 'arrive']);
             Route::post('tickets/{ticket}/cancel', [TicketController::class, 'cancel']);
@@ -85,6 +90,7 @@ Route::prefix('v1')->group(function () {
 
         Route::middleware('admin')->group(function () {
             Route::delete('patients/{patient}', [PatientController::class, 'destroy']);
+            Route::put('vacancies', [VacancyController::class, 'update']);
             Route::get('statistics', [StatisticsController::class, 'index']);
             Route::post('tv-pairing/{code}', [TvPairingController::class, 'connect'])->middleware('throttle:20,1,tvpairing-connect');
             Route::apiResource('specialties', SpecialtyController::class)->only(['store', 'update', 'destroy']);

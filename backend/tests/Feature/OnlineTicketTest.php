@@ -27,13 +27,16 @@ class OnlineTicketTest extends TestCase
         config(['services.maissms.key' => null]);
         $this->travelTo(now()->next('Tuesday')->setTime(8, 0));
         Setting::set('online_enabled', '1');
-        $this->car = Specialty::create(['name' => 'Cardiologia', 'code' => 'CAR', 'avg_minutes' => 20, 'daily_places' => 4]);
+        $this->car = Specialty::create(['name' => 'Cardiologia', 'code' => 'CAR', 'avg_minutes' => 20, 'week' => [4, 4, 4, 4, 4, 0, 0]]);
     }
 
     private function ask(array $over = [])
     {
+        // Um BI por telemóvel, para cada pedido de teste ser de uma pessoa diferente
+        $n = substr($over['phone'] ?? '1', -1);
+
         return $this->postJson('/api/v1/online/request', $over + [
-            'specialty_id' => $this->car->id, 'name' => 'Maria João Silva', 'birth_date' => '1990-05-01', 'phone' => '+244 923 000 001',
+            'specialty_id' => $this->car->id, 'name' => 'Maria João Silva', 'birth_date' => '1990-05-01', 'phone' => '+244 923 000 001', 'bi' => "00123456{$n} ba 012",
         ]);
     }
 
@@ -103,7 +106,7 @@ class OnlineTicketTest extends TestCase
 
     public function test_last_place_is_checked_again_when_confirming(): void
     {
-        $this->car->update(['daily_places' => 2]);
+        $this->car->update(['week' => array_fill(0, 7, 2)]);
         $a = $this->ask(['phone' => '923000001'])->json();
         $b = $this->ask(['phone' => '923000002'])->json();
         $this->postJson('/api/v1/online/confirm', ['request' => $a['request'], 'code' => $a['demo_code']])->assertCreated();
@@ -152,8 +155,36 @@ class OnlineTicketTest extends TestCase
         $file = Patient::create(['name' => 'Maria Joao  Silva', 'birth_date' => '1990-05-01', 'phone' => '+244 923 000 001']);
         $this->take();
         $this->assertSame($file->id, Ticket::first()->patient_id);
+        $this->assertSame('001234561BA012', $file->fresh()->bi);   // a ficha ganhou o BI
         $this->take(['phone' => '923000002']);
         $this->assertSame(2, Patient::count());
+    }
+
+    public function test_one_ticket_per_bi_even_with_another_phone(): void
+    {
+        $this->car->update(['week' => array_fill(0, 7, 40)]);
+        $bi = ['bi' => '001234561BA012'];
+        $first = $this->take();
+        $confirm = fn(array $r) => $this->postJson('/api/v1/online/confirm', ['request' => $r['request'], 'code' => $r['demo_code']]);
+        $confirm($this->ask($bi + ['phone' => '923000002'])->json())->assertStatus(422);
+        // Noutra especialidade também não, enquanto a primeira estiver activa
+        $ort = Specialty::create(['name' => 'Ortopedia', 'code' => 'ORT']);
+        $confirm($this->ask($bi + ['phone' => '923000003', 'specialty_id' => $ort->id])->json())->assertStatus(422);
+        // BI de outra pessoa com dados que não batem certo: recepção
+        $confirm($this->ask($bi + ['phone' => '923000004', 'birth_date' => '1985-01-01'])->json())->assertStatus(422);
+        $this->assertSame([1, 1], [Ticket::count(), Patient::count()]);
+
+        $this->postJson("/api/v1/online/tickets/{$first['token']}/cancel")->assertOk();
+        $confirm($this->ask($bi + ['phone' => '923000005'])->json())->assertCreated();
+        $this->assertSame(1, Patient::count());
+    }
+
+    public function test_bi_is_required_except_for_children(): void
+    {
+        $this->ask(['bi' => '12345'])->assertStatus(422);
+        $this->ask(['bi' => null])->assertStatus(422);
+        $this->ask(['bi' => null, 'no_bi' => true])->assertStatus(422);
+        $this->ask(['bi' => null, 'no_bi' => true, 'birth_date' => now()->subYears(4)->toDateString()])->assertCreated();
     }
 
     public function test_estimate_counts_who_is_ahead(): void

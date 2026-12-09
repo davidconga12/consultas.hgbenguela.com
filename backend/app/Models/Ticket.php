@@ -165,6 +165,8 @@ class Ticket extends Model
                 'age'   => $this->patient->age,
                 'sex'   => $this->patient->sex,
                 'phone' => $this->patient->phone,
+                // Veio pela internet e falta ver o documento
+                'check_bi' => $this->source === 'online' && $this->patient->bi && ! in_array($this->patient->bi_status, ['confirmado', 'documento'], true),
             ],
         ];
 

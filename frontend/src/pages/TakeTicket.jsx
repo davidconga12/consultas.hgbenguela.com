@@ -14,7 +14,7 @@ export default function TakeTicket() {
   const navigate = useNavigate()
   const { data, error: offline } = useLive(getOnline)
   const [mine] = useState(myTickets)
-  const [form, setForm] = useState({ specialty_id: null, name: '', birth_date: '', phone: '', priority_reason: '' })
+  const [form, setForm] = useState({ specialty_id: null, name: '', bi: '', no_bi: false, birth_date: '', phone: '', priority_reason: '' })
   const [pending, setPending] = useState(null)    // código enviado, à espera
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
@@ -30,7 +30,7 @@ export default function TakeTicket() {
   const ask = e => {
     e?.preventDefault()
     run(async () => {
-      const { data } = await requestOnline({ ...form, priority_reason: form.priority_reason || null })
+      const { data } = await requestOnline({ ...form, bi: form.no_bi ? null : form.bi, priority_reason: form.priority_reason || null })
       setPending(data)
       setCode('')
     })
@@ -72,10 +72,10 @@ export default function TakeTicket() {
                   className="w-full flex items-center justify-between gap-3 text-left rounded-xl border border-gray-200 px-4 py-3.5 enabled:hover:border-sky-400 enabled:hover:bg-sky-50 disabled:bg-gray-50">
                   <span>
                     <span className={`block font-semibold ${s.places ? 'text-gray-800' : 'text-gray-500'}`}>{s.name}</span>
-                    <span className="block text-sm text-gray-500">{s.waiting === 0 ? 'Ninguém à espera' : `${s.waiting} à espera no hospital`}</span>
+                    <span className="block text-sm text-gray-500">{s.note ?? (s.no_clinic ? 'Hoje não há consultas' : s.waiting === 0 ? 'Ninguém à espera' : `${s.waiting} à espera no hospital`)}</span>
                   </span>
                   <span className={`text-sm font-semibold text-right ${s.places ? 'text-emerald-700' : 'text-gray-500'}`}>
-                    {s.places ? `${s.places} ${s.places === 1 ? 'senha' : 'senhas'}` : 'Esgotado'}
+                    {s.places ? `${s.places} ${s.places === 1 ? 'senha' : 'senhas'}` : s.no_clinic ? 'Fechado' : 'Esgotado'}
                   </span>
                 </button>
               </li>
@@ -90,6 +90,15 @@ export default function TakeTicket() {
         <Card title={specialty.name} action={<button type="button" onClick={() => setForm(f => ({ ...f, specialty_id: null }))} className="text-sm text-sky-700 font-semibold min-h-[44px] px-2">Mudar</button>}>
           <form onSubmit={ask} className="space-y-4">
             <Field label="Nome completo do paciente"><input required maxLength={120} autoComplete="name" className={big} value={form.name} onChange={set('name')} /></Field>
+            {!form.no_bi && (
+              <Field label="N.º do BI do paciente" hint="9 números, 2 letras e 3 números">
+                <input required maxLength={20} autoCapitalize="characters" autoComplete="off" placeholder="001234567BA012" className={`${big} font-mono uppercase`} value={form.bi} onChange={set('bi')} />
+              </Field>
+            )}
+            <label className="flex items-center gap-3 text-sm text-gray-700 min-h-[44px]">
+              <input type="checkbox" className="w-5 h-5 accent-sky-600" checked={form.no_bi} onChange={e => setForm(f => ({ ...f, no_bi: e.target.checked }))} />
+              É uma criança que ainda não tem BI
+            </label>
             <Field label="Data de nascimento do paciente"><input required type="date" max={new Date().toISOString().slice(0, 10)} className={big} value={form.birth_date} onChange={set('birth_date')} /></Field>
             <Field label="Telemóvel" hint="Recebe um SMS com um código para confirmar">
               <input required type="tel" inputMode="tel" autoComplete="tel" maxLength={20} placeholder="923 000 000" className={big} value={form.phone} onChange={set('phone')} />
@@ -101,7 +110,7 @@ export default function TakeTicket() {
               </select>
             </Field>
             <ErrorBox>{error}</ErrorBox>
-            <Button type="submit" disabled={busy} className="w-full !text-base !min-h-[52px]">{busy ? 'A enviar…' : 'Receber código por SMS'}</Button>
+            <Button type="submit" disabled={busy} className="w-full !text-base !min-h-[52px]">{busy ? 'A verificar os dados…' : 'Receber código por SMS'}</Button>
           </form>
         </Card>
       )}

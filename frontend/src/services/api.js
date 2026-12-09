@@ -74,6 +74,14 @@ export const arriveOnline    = (token, code) => api.post(`/online/tickets/${toke
 export const cancelOnline    = token         => api.post(`/online/tickets/${token}/cancel`)
 export const getArrivalCode  = ()            => api.get('/arrival-code')
 
+// BI: existe? de quem é? (AGT) · a recepção viu o documento
+export const checkBi   = bi => api.post('/bi-check', { bi })
+export const markBiSeen = id => api.post(`/patients/${id}/bi-seen`)
+
+// Vagas
+export const getVacancies  = params => api.get('/vacancies', { params })
+export const updateVacancy = data   => api.put('/vacancies', data)
+
 // Painel TV
 export const getDisplay      = params        => api.get('/display', { params })
 export const createTvPairing = ()            => api.post('/tv-pairing')

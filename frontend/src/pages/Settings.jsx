@@ -15,8 +15,8 @@ export default function Settings() {
       <PageTitle>Configurações</PageTitle>
       <div className="grid xl:grid-cols-2 gap-5 items-start">
         <CrudCard title="Especialidades" api={specialtiesApi} item="especialidade" onChange={reloadSettings}
-          blank={{ name: '', code: '', avg_minutes: 15, daily_places: 30, online: true, active: true }}
-          describe={s => `Senhas ${s.code}-001 · ${s.avg_minutes} min por consulta · ${s.daily_places} consultas por dia${s.online ? '' : ' · sem senhas online'}`}
+          blank={{ name: '', code: '', avg_minutes: 15, week: [30, 30, 30, 30, 30, 0, 0], online: true, active: true }}
+          describe={s => `Senhas ${s.code}-001 · ${s.avg_minutes} min por consulta · ${s.week.reduce((a, b) => a + b, 0)} vagas por semana${s.online ? '' : ' · sem senhas online'}`}
           fields={(form, set) => (
             <>
               <Field label="Nome"><input required maxLength={100} className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
@@ -28,9 +28,18 @@ export default function Settings() {
                   <input required type="number" min={1} max={240} className={inputCls} value={form.avg_minutes} onChange={e => set({ avg_minutes: e.target.value })} />
                 </Field>
               </div>
-              <Field label="Consultas por dia" hint="Serve para calcular quantas senhas se podem tirar pela internet">
-                <input required type="number" min={1} max={1000} className={inputCls} value={form.daily_places} onChange={e => set({ daily_places: e.target.value })} />
-              </Field>
+              <fieldset>
+                <legend className="text-sm font-medium text-gray-700 mb-1">Vagas em cada dia da semana</legend>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((d, i) => (
+                    <label key={d} className="text-center text-xs text-gray-600">{d}
+                      <input required type="number" min={0} max={1000} className={`${inputCls} !px-1 text-center mt-1`} value={form.week[i]}
+                        onChange={e => set({ week: form.week.map((n, j) => j === i ? e.target.value : n) })} />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-gray-500 mt-1">0 = não há consultas. Um dia diferente do normal muda-se em Vagas.</p>
+              </fieldset>
               <label className="flex items-center gap-3 text-sm min-h-[44px]">
                 <input type="checkbox" className={checkbox} checked={form.online} onChange={e => set({ online: e.target.checked })} />
                 Dar senhas pela internet
@@ -147,7 +156,7 @@ function CrudCard({ title, item, masculine, api, blank, describe, fields, toPayl
 
 const GENERAL_KEYS = ['hospital_name', 'hospital_subtitle', 'call_announce_times', 'session_idle_minutes', 'panel_name_mode', 'panel_notice', 'triage_required']
 
-const ONLINE_KEYS = ['online_enabled', 'online_percent', 'online_from', 'online_until', 'online_weekends']
+const ONLINE_KEYS = ['online_enabled', 'online_percent', 'online_from', 'online_until']
 
 function OnlineTickets() {
   const { settings, setSettings } = useConfig()
@@ -179,13 +188,9 @@ function OnlineTickets() {
           <Field label="Abrem às"><input required type="time" className={inputCls} value={form.online_from} onChange={e => set({ online_from: e.target.value })} /></Field>
           <Field label="Fecham às"><input required type="time" className={inputCls} value={form.online_until} onChange={e => set({ online_until: e.target.value })} /></Field>
         </div>
-        <Field label="Parte das consultas do dia (%)" hint="O resto fica para quem vem à recepção">
+        <Field label="Parte das vagas do dia (%)" hint="O resto fica para quem vem à recepção">
           <input required type="number" min={0} max={100} className={inputCls} value={form.online_percent} onChange={e => set({ online_percent: e.target.value })} />
         </Field>
-        <label className="flex items-center gap-3 text-sm min-h-[44px]">
-          <input type="checkbox" className={checkbox} checked={form.online_weekends} onChange={e => set({ online_weekends: e.target.checked })} />
-          Também ao fim-de-semana
-        </label>
         <Button type="submit">Gravar</Button>
       </form>
     </Card>

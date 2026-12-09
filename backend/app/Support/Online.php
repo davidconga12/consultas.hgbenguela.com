@@ -4,7 +4,6 @@ namespace App\Support;
 
 use App\Models\Setting;
 use App\Models\Specialty;
-use App\Models\Ticket;
 
 /** Regras das senhas tiradas pela internet. */
 class Online
@@ -16,7 +15,6 @@ class Online
             'online_percent'  => (int) Setting::get('online_percent', 50),
             'online_from'     => Setting::get('online_from', '06:00'),
             'online_until'    => Setting::get('online_until', '12:00'),
-            'online_weekends' => Setting::get('online_weekends', '0') === '1',
         ];
     }
 
@@ -26,9 +24,6 @@ class Online
         $s = self::settings();
         if (! $s['online_enabled'] || ! Sms::available()) {
             return 'As senhas online não estão a funcionar. Dirija-se à recepção das Consultas Externas.';
-        }
-        if (! $s['online_weekends'] && now()->isWeekend()) {
-            return "Ao fim-de-semana não há senhas. Volte na segunda-feira a partir das {$s['online_from']}.";
         }
         $time = now()->format('H:i');
         if ($time < $s['online_from']) {
@@ -47,10 +42,8 @@ class Online
         if (! $specialty->active || ! $specialty->online) {
             return 0;
         }
-        $places = intdiv($specialty->daily_places * self::settings()['online_percent'], 100);
-        $taken = Ticket::today()->where('specialty_id', $specialty->id)->where('source', 'online')->where('status', '!=', 'anulado')->count();
 
-        return max(0, $places - $taken);
+        return Vagas::day($specialty)['online_left'];
     }
 
     /** Vai no QR da entrada. Muda todos os dias: uma fotografia antiga não serve para confirmar de casa. */

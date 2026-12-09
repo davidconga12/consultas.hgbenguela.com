@@ -50,7 +50,8 @@ class SpecialtyController extends Controller
             'avg_minutes' => 'sometimes|integer|between:1,240',
             'active'      => 'sometimes|boolean',
             'online'      => 'sometimes|boolean',
-            'daily_places' => 'sometimes|integer|between:1,1000',
+            'week'        => 'sometimes|array|size:7',
+            'week.*'      => 'integer|between:0,1000',
         ], ['code.regex' => 'A sigla tem de ter 2 a 5 letras sem acentos, por exemplo CAR.', 'code.unique' => 'Essa sigla já está em uso.']);
     }
 }

@@ -4,8 +4,9 @@ import { useConfig } from '../context/ConfigContext'
 import { useToast } from '../context/ToastContext'
 import { useConfirm } from '../hooks/useConfirm'
 import { useLive } from '../hooks/useLive'
-import { createTicket, getPatients, getTickets, ticketAction, errorMessage } from '../services/api'
+import { createTicket, getPatients, getTickets, markBiSeen, ticketAction, errorMessage } from '../services/api'
 import { Button, Card, Count, Empty, ErrorBox, Field, PageTitle, Spinner, TicketRow, inputCls } from '../components/ui'
+import DuplicateWarning from '../components/DuplicateWarning'
 import PatientForm from '../components/PatientForm'
 import SpecialtyFilter from '../components/SpecialtyFilter'
 import { EMPTY_PATIENT, cleanPatient } from '../utils/patient'
@@ -45,6 +46,16 @@ export default function Reception() {
     reload()
   }
 
+  async function seen(t) {
+    try {
+      await markBiSeen(t.patient.id)
+      add({ type: 'success', title: `BI de ${t.patient.name} conferido` })
+    } catch (err) {
+      add({ type: 'error', title: errorMessage(err) })
+    }
+    reload()
+  }
+
   return (
     <>
       <PageTitle live={updatedAt}>Recepção</PageTitle>
@@ -61,6 +72,7 @@ export default function Reception() {
                 {list.map(t => (
                   <TicketRow key={t.id} ticket={t} showTriage={t.status === 'espera'} showWait={t.status !== 'reservado'}>
                     {t.office && <span className="text-sm text-sky-800 font-medium">{t.office.name}</span>}
+                    {t.patient.check_bi && <Button tone="plain" onClick={() => seen(t)} title="A AGT não confirmou este BI: confira o documento do paciente">⚠ Vi o BI</Button>}
                     {t.status === 'reservado'
                       ? <Button onClick={() => act(t, 'arrive')}>Chegou</Button>
                       : <Button tone="plain" onClick={() => print(t)} aria-label={`Imprimir a senha ${t.number}`}>Imprimir</Button>}
@@ -90,6 +102,8 @@ function NewTicket({ onCreated, onPrint }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [last, setLast] = useState(null)
+  const [similar, setSimilar] = useState(null)      // fichas parecidas com a nova
+  const confirm = useConfirm()
 
   useEffect(() => {
     const q = search.trim()
@@ -110,23 +124,31 @@ function NewTicket({ onCreated, onPrint }) {
     setDraft(null)
     setSpecialtyId('')
     setPriority('')
+    setSimilar(null)
     setError('')
   }
 
-  async function submit(e) {
-    e.preventDefault()
+  // answers: o que a recepção já confirmou (duplicate_ok, extra)
+  async function submit(e, answers = {}, who = patient) {
+    e?.preventDefault()
     setSaving(true)
     setError('')
     try {
       const { data } = await createTicket({
         specialty_id: Number(specialtyId), priority_reason: priority || null,
-        ...(patient ? { patient_id: patient.id } : { patient: cleanPatient(draft) }),
+        ...(who ? { patient_id: who.id } : { patient: cleanPatient(draft) }), ...answers,
       })
       setLast(data)
       reset()
       onCreated(data)
     } catch (err) {
-      setError(errorMessage(err))
+      const data = err.response?.data
+      if (data?.duplicates) setSimilar(data.duplicates)
+      else if (data?.no_places) {
+        if (await confirm({ title: 'Não há vagas', message: `${data.message} Quer dar uma senha extra?`, confirmLabel: 'Dar senha extra', cancelLabel: 'Voltar', tone: 'dark' })) {
+          return submit(null, { ...answers, extra: true }, who)
+        }
+      } else setError(errorMessage(err))
     } finally {
       setSaving(false)
     }
@@ -190,6 +212,9 @@ function NewTicket({ onCreated, onPrint }) {
               {PRIORITY_REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </Field>
+          {similar && !patient && <DuplicateWarning patients={similar} useLabel="Usar esta" busy={saving}
+            onUse={p => { setPatient(p); setDraft(null); setSimilar(null); submit(null, {}, p) }}
+            onCreate={() => { setSimilar(null); submit(null, { duplicate_ok: true }) }} />}
           <div className="flex gap-3">
             <Button tone="plain" onClick={reset}>Cancelar</Button>
             <Button type="submit" disabled={saving} className="flex-1">{saving ? 'A tirar a senha…' : 'Tirar senha'}</Button>
