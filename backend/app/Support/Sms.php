@@ -55,14 +55,36 @@ class Sms
         }
 
         return $response->successful()
-            ? self::record($phone, $kind, 'enviado')
+            ? self::record($phone, $kind, 'enviado', null, self::reference($response->json()))
             : self::record($phone, $kind, 'falhou', "HTTP {$response->status()} " . $response->json('message'));
     }
 
-    private static function record(string $phone, string $kind, string $status, ?string $error = null): bool
+    /** O que a MaisSMS diz de uma mensagem já aceite, sem o texto (pode levar o código). */
+    public static function status(string $reference): array
+    {
+        $r = Http::withToken(config('services.maissms.key'))->acceptJson()->timeout(15)->get(config('services.maissms.url') . '/' . rawurlencode($reference));
+        $body = $r->json();
+
+        return ['http' => $r->status()] + (is_array($body) ? array_diff_key($body['data'] ?? $body, array_flip(['message', 'text', 'body', 'content'])) : []);
+    }
+
+    private static function reference(mixed $body): ?string
+    {
+        foreach (['id', 'message_id', 'messageId', 'data.id', 'data.message_id'] as $key) {
+            if (is_scalar($id = data_get($body, $key)) && $id !== '') {
+                return mb_substr((string) $id, 0, 60);
+            }
+        }
+        // Sem número não se sabe se foi entregue: fica o formato da resposta, sem valores
+        Log::notice('MaisSMS: resposta sem número de mensagem', ['campos' => is_array($body) ? array_keys($body) : gettype($body)]);
+
+        return null;
+    }
+
+    private static function record(string $phone, string $kind, string $status, ?string $error = null, ?string $reference = null): bool
     {
         DB::table('sms_messages')->insert([
-            'phone' => $phone, 'kind' => $kind, 'status' => $status,
+            'phone' => $phone, 'kind' => $kind, 'status' => $status, 'reference' => $reference,
             'error' => $error ? mb_substr($error, 0, 255) : null, 'created_at' => now(), 'updated_at' => now(),
         ]);
         if ($error) {
