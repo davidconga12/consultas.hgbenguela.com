@@ -204,7 +204,7 @@ class OnlineTicketTest extends TestCase
         config(['services.maissms.key' => 'chave']);
         Http::fake(['app.maissms.com/*' => Http::sequence()->push(['data' => ['id' => 77]], 200)->push(['message' => 'Sem saldo'], 402)]);
         $this->ask()->assertCreated()->assertJsonMissingPath('demo_code');
-        Http::assertSent(fn($r) => $r['to'] === '+244923000001' && $r->hasHeader('Authorization', 'Bearer chave') && mb_strlen($r['message']) <= 160);
+        Http::assertSent(fn($r) => $r['to'] === '+244923000001' && $r->hasHeader('Authorization', 'Bearer chave') && mb_strlen($r['message']) <= 160 && preg_match('/codigo e (\d{6})\..*\n\n@[\w.-]+ #\1$/s', $r['message']));
         $this->ask()->assertStatus(503);
         $this->assertSame(['enviado', 'falhou'], DB::table('sms_messages')->orderBy('id')->pluck('status')->all());
 

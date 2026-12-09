@@ -99,8 +99,10 @@ class OnlineController extends Controller
             'token' => Str::random(40), 'phone' => $phone, 'code_hash' => Hash::make($code),
             'data' => ['name' => $name, 'phone' => $phone, 'bi' => $bi, 'birth_date' => $birth->toDateString(), 'day' => $day->toDateString()] + $data, 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
         ]);
-        // Sem acentos: com eles o SMS passa a metade do tamanho
-        $sent = Sms::send($phone, "Hospital Geral de Benguela: o seu codigo e {$code}. Vale " . self::CODE_MINUTES . ' minutos. Nao o diga a ninguem.', 'codigo');
+        // Sem acentos: com eles o SMS passa a metade do tamanho. A última linha (@site #codigo) é o formato
+        // que faz o iPhone e o Android sugerirem o código na página, sem o copiar à mão.
+        $host = parse_url((string) config('app.url'), PHP_URL_HOST);
+        $sent = Sms::send($phone, "HGB Consultas: o seu codigo e {$code}. Vale " . self::CODE_MINUTES . " minutos. Nao o diga a ninguem.\n\n@{$host} #{$code}", 'codigo');
         abort_unless($sent, 503, 'Não foi possível enviar o SMS. Tente mais tarde ou dirija-se à recepção.');
 
         return response()->json(['request' => $pending->token, 'phone' => $phone, 'patient' => self::shortName($name)]

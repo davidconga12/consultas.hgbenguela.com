@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLive } from '../hooks/useLive'
 import { confirmOnline, getOnline, requestOnline, errorMessage } from '../services/api'
@@ -10,6 +10,9 @@ import { parseBi } from '../utils/bi'
 import { PRIORITY_REASONS } from '../utils/triage'
 import { longDay, shortDay, today } from '../utils/days'
 import { myTickets, rememberTicket } from '../utils/myTickets'
+
+/** O código dentro do que se colou: só os números, "123 456" ou o SMS inteiro. */
+const codeIn = text => text.match(/(?<!\d)\d{6}(?!\d)/)?.[0] ?? text.replace(/\D/g, '').slice(0, 6)
 
 const big = `${inputCls} !text-base !py-3`
 
@@ -32,6 +35,31 @@ export default function TakeTicket() {
   const free = s => s.days.find(d => d.places > 0)
   const go = patch => { setError(''); setForm(f => ({ ...f, ...patch })) }
 
+  // Android: lê o código do SMS sozinho (o iPhone sugere-o por cima do teclado)
+  useEffect(() => {
+    if (!pending || !('OTPCredential' in window)) return
+    const stop = new AbortController()
+    navigator.credentials.get({ otp: { transport: ['sms'] }, signal: stop.signal })
+      .then(otp => { if (otp?.code) setCode(codeIn(otp.code)) })
+      .catch(() => { /* recusou ou não suporta: escreve-se à mão */ })
+    return () => stop.abort()
+  }, [pending])
+
+  // Com os 6 números, confirma sozinho (uma vez por código: se estiver errado, espera que o corrijam)
+  const tried = useRef('')
+  useEffect(() => {
+    if (pending && code.length === 6 && !busy && tried.current !== code) confirm()
+  }, [code, pending, busy]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function paste() {
+    setError('')
+    try {
+      const found = codeIn(await navigator.clipboard.readText())
+      if (found.length === 6) setCode(found)
+      else setError('Não há um código copiado. Copie-o do SMS e toque outra vez.')
+    } catch { setError('O telemóvel não deixou colar. Escreva o código.') }
+  }
+
   async function run(action) {
     setBusy(true)
     setError('')
@@ -46,10 +74,12 @@ export default function TakeTicket() {
       const { data } = await requestOnline({ ...form, name: withName ? form.name : null, bi: form.no_bi ? null : form.bi, sex: form.sex || null, priority_reason: form.priority_reason || null })
       setPending(data)
       setCode('')
+      tried.current = ''
     })
   }
   const confirm = e => {
-    e.preventDefault()
+    e?.preventDefault()
+    tried.current = code
     run(async () => {
       const { data } = await confirmOnline({ request: pending.request, code })
       rememberTicket(data)
@@ -150,8 +180,9 @@ export default function TakeTicket() {
           <form onSubmit={confirm} className="space-y-4">
             <p className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-sky-900">{isToday ? 'Senha' : `Consulta de ${longDay(form.day)}`} para <strong>{pending.patient}</strong><span className="block text-sm">Se não é esta pessoa, corrija o número do BI.</span></p>
             <p className="text-sm text-gray-600">Enviámos um SMS com 6 números para <strong className="text-gray-900 whitespace-nowrap">{pending.phone.replace(/(\d{3})(?=\d)/g, '$1 ')}</strong>. Vale 10 minutos.</p>
-            <input required autoFocus inputMode="numeric" autoComplete="one-time-code" aria-label="Código de 6 números" maxLength={6} value={code}
-              onChange={e => setCode(e.target.value.replace(/\D/g, ''))} className={`${inputCls} !text-3xl !py-4 text-center font-mono tracking-[0.3em]`} />
+            <input required autoFocus inputMode="numeric" autoComplete="one-time-code" aria-label="Código de 6 números" value={code}
+              onChange={e => setCode(codeIn(e.target.value))} className={`${inputCls} !text-3xl !py-4 text-center font-mono tracking-[0.3em]`} />
+            {navigator.clipboard?.readText && <Button tone="plain" onClick={paste} className="w-full">📋 Colar código copiado do SMS</Button>}
             {pending.demo_code && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">Modo de teste, nenhum SMS foi enviado. Código: <strong>{pending.demo_code}</strong></p>}
             <ErrorBox>{error}</ErrorBox>
             <Button type="submit" disabled={busy || code.length < 6} className="w-full !text-base !min-h-[52px]">{busy ? 'A confirmar…' : isToday ? 'Tirar a senha' : 'Marcar a consulta'}</Button>
