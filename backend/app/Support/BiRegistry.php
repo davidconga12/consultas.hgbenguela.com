@@ -37,9 +37,9 @@ class BiRegistry
         }
 
         try {
-            $result = self::ask($bi);
+            $result = config('services.agt.api_key') ? self::askApi($bi) : self::ask($bi);
         } catch (\Throwable $e) {
-            Log::warning('Consulta de BI na AGT falhou: ' . $e->getMessage());
+            Log::warning('Consulta de BI falhou: ' . $e->getMessage());
             Cache::put('agt-em-baixo', true, now()->addMinutes(2));
 
             return ['status' => self::DOWN, 'name' => null];
@@ -76,6 +76,18 @@ class BiRegistry
     private static function key(string $bi): string
     {
         return 'bi|' . hash_hmac('sha256', $bi, config('app.key'));   // o número não fica à vista na cache
+    }
+
+    /** A nossa API do BI, partilhada com os outros sistemas. */
+    private static function askApi(string $bi): array
+    {
+        $answer = Http::withToken(config('services.agt.api_key'))->acceptJson()->timeout(20)->connectTimeout(4)
+            ->post(config('services.agt.api_url'), ['bi' => $bi])->throw()->json();
+        if (! in_array($answer['status'] ?? null, [self::FOUND, self::MISSING], true) || ($answer['status'] === self::FOUND && blank($answer['name'] ?? null))) {
+            throw new \RuntimeException('a API do BI respondeu ' . ($answer['status'] ?? 'sem estado'));
+        }
+
+        return ['status' => $answer['status'], 'name' => $answer['name'] ?? null];
     }
 
     private static function ask(string $bi): array

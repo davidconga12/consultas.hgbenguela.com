@@ -32,6 +32,9 @@ return [
     'agt' => [
         'enabled' => (bool) env('AGT_BI_CHECK', true),
         'url'     => env('AGT_BI_URL', 'https://portaldocontribuinte.minfin.gov.ao/consultar-nif-do-contribuinte'),
+        // Com chave, pergunta-se à API do BI (consultas.okulandisa.com) em vez de ir directamente ao portal
+        'api_url' => env('BI_API_URL', 'https://consultas.okulandisa.com/v1/bi/verify'),
+        'api_key' => env('BI_API_KEY'),
     ],
 
     // SMS (conta do hospital na MaisSMS). A chave só existe no servidor.

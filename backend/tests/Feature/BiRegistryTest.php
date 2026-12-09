@@ -129,6 +129,17 @@ class BiRegistryTest extends TestCase
         $this->assertNull($p->bi_status);
     }
 
+    public function test_with_a_key_the_shared_api_is_asked_instead_of_the_portal(): void
+    {
+        config(['services.agt.api_key' => 'bi_x']);
+        Http::fake(['consultas.okulandisa.com/*' => Http::sequence()
+            ->push(['status' => 'confirmado', 'name' => 'João Pedro Matos'])->push(['status' => 'nao_encontrado', 'name' => null])->push(['message' => 'limite'], 429)]);
+        $this->assertSame(['status' => 'confirmado', 'name' => 'João Pedro Matos'], BiRegistry::lookup('001234567BA012'));
+        $this->assertSame('nao_encontrado', BiRegistry::lookup('002222222BA022')['status']);
+        $this->assertSame('indisponivel', BiRegistry::lookup('003333333BA033')['status']);
+        Http::assertSent(fn($q) => $q->hasHeader('Authorization', 'Bearer bi_x') && $q['bi'] === '001234567BA012');
+    }
+
     public function test_names(): void
     {
         $this->assertTrue(BiRegistry::sameName('José  da Conceição', 'JOSE ANTONIO CONCEICAO'));

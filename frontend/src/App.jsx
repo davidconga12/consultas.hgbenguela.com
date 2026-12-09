@@ -22,6 +22,7 @@ import Users from './pages/Users'
 import Settings from './pages/Settings'
 import Vacancies from './pages/Vacancies'
 import EntranceQr from './pages/EntranceQr'
+import TestBi from './pages/TestBi'
 import TakeTicket from './pages/TakeTicket'
 import MyTicket from './pages/MyTicket'
 import Arrival from './pages/Arrival'
@@ -70,6 +71,7 @@ export default function App() {
                 <Route path="/pacientes/:id"   element={protect(<PatientDetail />)} />
                 <Route path="/vagas"           element={protect(<Vacancies />, '/vagas')} />
                 <Route path="/qr-entrada"      element={protect(<EntranceQr />, '/qr-entrada')} />
+                <Route path="/testar-bi"       element={protect(<TestBi />, '/testar-bi')} />
                 <Route path="/utilizadores"    element={protect(<Users />, '/utilizadores')} />
                 <Route path="/configuracoes"   element={protect(<Settings />, '/configuracoes')} />
                 <Route path="/ligar-tv/:code"  element={protect(<ConnectTv />)} />

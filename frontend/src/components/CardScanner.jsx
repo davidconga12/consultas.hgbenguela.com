@@ -27,11 +27,11 @@ async function qrReader() {
   }
 }
 
-function Scanner({ onRead, onClose }) {
+function Scanner({ any, onRead, onClose }) {
   const video = useRef(null)
   const [error, setError] = useState('')
   const [other, setOther] = useState(false)
-  const read = useEffectEvent(card => onRead(card))
+  const read = useEffectEvent((card, text) => onRead(card, text))
 
   useEffect(() => {
     let stop = false, stream, timer
@@ -52,7 +52,7 @@ function Scanner({ onRead, onClose }) {
           const text = video.current?.videoWidth ? await scan(video.current).catch(() => null) : null
           if (stop) return
           const card = text && parseCard(text)
-          if (card) return read(card)
+          if (card || (any && text)) return read(card, text)
           if (text) setOther(true)
           timer = setTimeout(tick, 200)
         }
@@ -80,14 +80,17 @@ function Scanner({ onRead, onClose }) {
   )
 }
 
-/** Botão "Ler cartão": devolve { bi, name, birth_date, sex }, com '' no que o cartão não disser. */
-export default function ScanCard({ onRead, className = '' }) {
+/**
+ * Botão "Ler cartão": devolve { bi, name, birth_date, sex }, com '' no que o cartão não disser, e o texto do código.
+ * `any`: aceita qualquer código QR (a ficha vem null se não for de um BI).
+ */
+export default function ScanCard({ any, onRead, className = '' }) {
   const [open, setOpen] = useState(false)
   if (!canScan()) return null
   return (
     <>
       <Button tone="plain" className={`whitespace-nowrap ${className}`} onClick={() => setOpen(true)}><span aria-hidden="true">📷</span> Ler cartão</Button>
-      {open && <Scanner onClose={() => setOpen(false)} onRead={card => { setOpen(false); onRead(card) }} />}
+      {open && <Scanner any={any} onClose={() => setOpen(false)} onRead={(card, text) => { setOpen(false); onRead(card, text) }} />}
     </>
   )
 }
