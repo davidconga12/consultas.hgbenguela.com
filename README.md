@@ -37,7 +37,7 @@ O BI é confirmado na consulta pública de NIF da AGT (`app/Support/BiRegistry.p
 - Sem resposta da AGT: a senha sai e a recepção vê "⚠ Vi o BI" para conferir o documento.
 - Na recepção basta o número: se já há ficha, abre-se; se não, o nome é preenchido com o da AGT. A AGT só dá o nome.
 - Na internet o paciente também não escreve o nome, só se a AGT não responder. Antes do código vê "João P. M.", para confirmar que é ele.
-- "Ler cartão" lê o QR do BI com a câmara (só em HTTPS) e preenche também a data de nascimento e o sexo. Um leitor USB faz o mesmo no campo do BI ou da procura. O formato do QR não tem documentação oficial (`frontend/src/utils/bi.js`): confirmar com cartões verdadeiros.
+- "Ler cartão" lê o QR do BI com a câmara (só em HTTPS) e preenche também a data de nascimento e o sexo. Um leitor USB faz o mesmo no campo do BI ou da procura. O formato do QR não tem documentação oficial (`frontend/src/utils/bi.js`); um cartão verdadeiro confirmou que traz nome, número, naturalidade, nascimento, estado civil, emissão, validade e local de emissão. Se o BI estiver caducado, a recepção vê um aviso.
 - Com `BI_API_KEY`, pergunta-se à API partilhada em `consultas.okulandisa.com`, em vez de ir directamente ao portal.
 - Em `/testar-bi` a equipa experimenta um número ou um cartão sem criar ficha.
 - Desliga-se com `AGT_BI_CHECK=false`.

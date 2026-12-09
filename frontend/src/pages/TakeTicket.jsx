@@ -102,7 +102,7 @@ export default function TakeTicket() {
                 <input required maxLength={20} autoCapitalize="characters" autoComplete="off" placeholder="001234567BA012" className={`${big} font-mono uppercase`} value={form.bi}
                   onChange={e => { const bi = e.target.value; setAskName(false); setForm(f => ({ ...f, bi })) }} />
               </Field>
-              <ScanCard className="w-full mt-2" onRead={card => { setAskName(false); setError(''); setForm(f => ({ ...f, ...card, birth_date: card.birth_date || f.birth_date })) }} />
+              <ScanCard className="w-full mt-2" onRead={card => { setAskName(false); setError(''); setForm(f => ({ ...f, bi: card.bi, name: card.name, sex: card.sex, birth_date: card.birth_date || f.birth_date })) }} />
               </div>
             )}
             <label className="flex items-center gap-3 text-sm text-gray-700 min-h-[44px]">

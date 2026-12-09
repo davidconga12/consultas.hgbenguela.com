@@ -15,15 +15,26 @@ export function parseCard(text) {
   if (!id) return null
 
   const name = t.slice(0, id.index).replace(/^.*NOME( COMPLETO)? ?:/, '').replace(/[^\p{L}' -]/gu, ' ').replace(/\s+/g, ' ').trim()
-  const dates = [...t.slice(id.index + id[0].length).matchAll(/(\d{2})[/.-](\d{2})[/.-]((?:19|20)\d{2})/g)].map(([, d, m, y]) => `${y}-${m}-${d}`).sort()
+  const rest = t.slice(id.index + id[0].length)
+  const found = [...rest.matchAll(/(\d{2})[/.-](\d{2})[/.-]((?:19|20)\d{2})/g)]
+  const dates = found.map(([, d, m, y]) => `${y}-${m}-${d}`).filter(d => !isNaN(Date.parse(d))).sort()
+  const today = new Date().toISOString().slice(0, 10)
   const sex = t.match(/MASCULINO|FEMININO/)?.[0]
+  const words = s => { const w = s.replace(/[^\p{L}' -]/gu, ' ').replace(/\s+/g, ' ').trim(); return w && properName(w) }
+  const last = found.at(-1)
 
   return {
     bi: parseBi(id[0]),
     name: name.includes(' ') ? properName(name) : '',
     // A mais antiga é a de nascimento; uma data sozinha pode ser a de emissão
-    birth_date: dates.length > 1 && !isNaN(Date.parse(dates[0])) ? dates[0] : '',
+    birth_date: dates.length > 1 ? dates[0] : '',
     sex: sex ? sex[0] : '',
+    birthplace: found.length ? words(rest.slice(0, found[0].index).replace(/NATURAL(IDADE)?( DE)?:?/, '')) : '',
+    marital_status: words(rest.match(/SOLTEIR[OA]|CASAD[OA]|DIVORCIAD[OA]|VI[ÚU]V[OA]|SEPARAD[OA]/)?.[0] ?? ''),
+    // Três datas: nascimento, emissão e validade. Com duas, a segunda só é a validade se ainda não passou (há BI vitalícios)
+    issued_at: dates[2] ? dates[1] : dates[1] && dates[1] <= today ? dates[1] : '',
+    expires_at: dates[2] ?? (dates[1] > today ? dates[1] : ''),
+    issued_in: dates.length > 1 && last ? words(rest.slice(last.index + last[0].length).replace(/\bV ?\d+\b/, '')) : '',
   }
 }
 

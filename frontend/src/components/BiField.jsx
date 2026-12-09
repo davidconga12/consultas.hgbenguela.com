@@ -49,7 +49,7 @@ export default function BiField({ patient, onChange, onUse }) {
     setResult(null)
     // Numa ficha que já existe só se completa o que falta
     const pick = (p, k) => (p.id && p[k]) || card[k] || p[k]
-    onChange(p => ({ ...p, bi: card.bi, name: pick(p, 'name'), birth_date: pick(p, 'birth_date'), sex: pick(p, 'sex') }))
+    onChange(p => ({ ...p, bi: card.bi, name: pick(p, 'name'), birth_date: pick(p, 'birth_date'), sex: pick(p, 'sex'), card_expires_at: card.expires_at }))
     setFilled(card.name)
   }
   function type(value) {
@@ -57,10 +57,12 @@ export default function BiField({ patient, onChange, onUse }) {
     if (card) return fill(card)
     setResult(null)
     setBusy(false)
-    onChange(p => ({ ...p, bi: value, name: filled && p.name === filled ? '' : p.name }))
+    onChange(p => ({ ...p, bi: value, card_expires_at: '', name: filled && p.name === filled ? '' : p.name }))
   }
 
   const known = result?.patient && result.patient.id !== patient.id ? result.patient : null
+  // Só um aviso: um BI caducado não impede ninguém de ser atendido
+  const expired = patient.card_expires_at && patient.card_expires_at < new Date().toISOString().slice(0, 10)
   return (
     <div className="sm:col-span-2">
       <label htmlFor="bi" className="block text-sm font-medium text-gray-700 mb-1">N.º do BI</label>
@@ -74,6 +76,7 @@ export default function BiField({ patient, onChange, onUse }) {
       <div aria-live="polite" className="text-sm mt-1.5">
         {busy && <p className="text-gray-600">A verificar o BI…</p>}
         {result?.error && <p className="text-red-700">{result.error}</p>}
+        {expired && <p className="text-amber-800">O BI caducou em {patient.card_expires_at.split('-').reverse().join('/')}. Pode continuar.</p>}
         {known && (
           <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <p className="text-amber-900">Já tem ficha: <strong>{known.name}</strong> ({known.code}).</p>

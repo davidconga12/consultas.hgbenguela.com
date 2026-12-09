@@ -119,7 +119,7 @@ function NewTicket({ onCreated, onPrint }) {
         .then(r => {
           if (stale) return
           // BI sem ficha: passa logo ao registo, que se preenche sozinho
-          if (card && r.data.data.length === 0) setDraft({ ...EMPTY_PATIENT, ...card })
+          if (card && r.data.data.length === 0) setDraft({ ...EMPTY_PATIENT, bi: card.bi, name: card.name, birth_date: card.birth_date, sex: card.sex, card_expires_at: card.expires_at })
           else setFound(r.data.data)
         })
         .catch(err => { if (!stale) setError(errorMessage(err)) })

@@ -11,6 +11,8 @@ const ANSWER = {
   indisponivel:   ['bg-amber-50 border-amber-200 text-amber-900', 'A AGT não está a responder. Tente daqui a uns minutos.'],
 }
 
+const day = d => d.split('-').reverse().join('/')
+
 /** /testar-bi — experimentar um número ou um cartão, sem criar ficha. */
 export default function TestBi() {
   const [text, setText] = useState('')
@@ -80,7 +82,8 @@ export default function TestBi() {
           <Card title="O que o cartão disse">
             {card.data
               ? <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-                  {[['BI', card.data.bi], ['Nome', card.data.name], ['Data de nascimento', card.data.birth_date.split('-').reverse().join('/')], ['Sexo', { M: 'Masculino', F: 'Feminino' }[card.data.sex]]]
+                  {[['BI', card.data.bi], ['Nome', card.data.name], ['Data de nascimento', day(card.data.birth_date)], ['Sexo', { M: 'Masculino', F: 'Feminino' }[card.data.sex]], ['Naturalidade', card.data.birthplace],
+                    ['Estado civil', card.data.marital_status], ['Emitido em', day(card.data.issued_at)], ['Válido até', day(card.data.expires_at)], ['Local de emissão', card.data.issued_in]]
                     .map(([k, v]) => <div key={k} className="contents"><dt className="text-gray-500">{k}</dt><dd className="font-semibold text-gray-800">{v || 'não foi lido'}</dd></div>)}
                 </dl>
               : <p className="text-sm text-gray-700">Não encontrei um número de BI neste código.</p>}
