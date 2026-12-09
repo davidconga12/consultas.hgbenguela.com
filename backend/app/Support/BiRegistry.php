@@ -55,7 +55,7 @@ class BiRegistry
         return $bi ? Cache::get(self::key($bi)) : null;
     }
 
-    /** "David Matombe" é o titular "DAVID CONGA MATOMBE"? Primeiro nome igual e os outros todos no BI. */
+    /** "João Matos" é o titular "JOÃO PEDRO MATOS"? Primeiro nome igual e os outros todos no BI. */
     public static function sameName(string $written, string $official): bool
     {
         $words = fn(string $n) => array_values(array_diff(explode(' ', preg_replace('/[^a-z ]/', '', Patient::plainName($n))), ['de', 'da', 'do', 'dos', 'das', 'e', '']));

@@ -15,10 +15,10 @@ export default function BiField({ value, name, onChange, onName }) {
   }
 
   return (
-    <div>
+    <div className="sm:col-span-2">
       <label htmlFor="bi" className="block text-sm font-medium text-gray-700 mb-1">N.º do BI</label>
       <div className="flex gap-2">
-        <input id="bi" maxLength={20} autoCapitalize="characters" placeholder="Ou passaporte, cédula" className={inputCls} value={value}
+        <input id="bi" maxLength={20} autoCapitalize="characters" placeholder="Ou passaporte, cédula" className={`${inputCls} !w-auto flex-1 min-w-0 font-mono uppercase placeholder:font-sans placeholder:normal-case`} value={value}
           onChange={e => { setResult(null); onChange(e.target.value) }} />
         <Button tone="plain" disabled={busy || value.trim().length < 10} onClick={check}>{busy ? '…' : 'Verificar'}</Button>
       </div>
