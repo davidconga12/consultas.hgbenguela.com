@@ -42,7 +42,7 @@ class BiRegistryTest extends TestCase
 
     private function ask(array $over = [])
     {
-        return $this->postJson('/api/v1/online/request', $over + ['specialty_id' => 1, 'name' => 'João Matos', 'birth_date' => '1980-01-01', 'phone' => '923000001', 'bi' => '001234567BA012']);
+        return $this->postJson('/api/v1/online/request', $over + ['specialty_id' => Specialty::value('id'), 'name' => 'João Matos', 'birth_date' => '1980-01-01', 'phone' => '923000001', 'bi' => '001234567BA012']);
     }
 
     public function test_real_bi_with_the_right_name_is_confirmed_on_the_file(): void
