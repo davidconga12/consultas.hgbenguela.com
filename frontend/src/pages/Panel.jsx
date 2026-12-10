@@ -21,7 +21,7 @@ const LINE = '1px solid rgba(255,255,255,0.07)'
 const CARD = { background: 'linear-gradient(160deg,#161c2b 0%,#0f1420 100%)', border: LINE, boxShadow: '0 10px 30px rgba(0,0,0,0.35)' }
 // Transparências em hex de 8 dígitos (`${color}22`): as TVs antigas conhecem.
 // Escritas por extenso para o build as encontrar
-const COLUMNS = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' }
+const COLUMNS = { 1: 'grid-cols-1', 2: 'grid-cols-2' }
 
 function enterFullscreen() {
   const el = document.documentElement
@@ -77,7 +77,7 @@ export default function Panel() {
   const specialties = data?.specialties ?? []
   const calls = data?.calls ?? []
   const n = specialties.length
-  const columns = n <= 1 ? 1 : n === 2 || n === 4 ? 2 : n > 6 ? 4 : 3
+  const columns = n <= 1 ? 1 : 2   // no máximo duas colunas: os nomes cabem e lêem-se de longe
   const waiting = specialties.reduce((a, s) => a + s.waiting.length, 0)
   const inside = specialties.reduce((a, s) => a + s.in_office.length, 0)
 
