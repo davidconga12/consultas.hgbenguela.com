@@ -13,7 +13,7 @@ class User extends Authenticatable
 
     public const ROLES = ['admin', 'medico', 'enfermagem', 'recepcao'];
 
-    protected $fillable = ['name', 'email', 'password', 'role', 'office_id', 'active'];
+    protected $fillable = ['name', 'email', 'password', 'role', 'office_id', 'active', 'license', 'phone'];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -35,6 +35,21 @@ class User extends Authenticatable
     public function office()
     {
         return $this->belongsTo(Office::class);
+    }
+
+    /** Especialidades que este médico atende (vazio = todas as do consultório). */
+    public function specialties()
+    {
+        return $this->belongsToMany(Specialty::class)->withPivot('week');
+    }
+
+    /** De que filas chama no consultório onde está: as do consultório que também são suas. */
+    public function callableSpecialtyIds(): \Illuminate\Support\Collection
+    {
+        $office = $this->office?->specialties()->pluck('specialties.id') ?? collect();
+        $own = $this->specialties()->pluck('specialties.id');
+
+        return $own->isEmpty() ? $office : $office->intersect($own)->values();
     }
 
     /** Termina as sessões e as entradas rápidas com PIN de todos os dispositivos. */

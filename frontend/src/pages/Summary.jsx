@@ -126,10 +126,45 @@ function Period({ today }) {
       {!valid && <ErrorBox>Escolha as duas datas, com a inicial antes da final.</ErrorBox>}
       {error && <ErrorBox>Não foi possível actualizar os números. Verifique a ligação.</ErrorBox>}
       {data && <Table title="Por especialidade" first="Especialidade" rows={data.specialties} name={r => r.name} total={data.total} />}
+      {data && <Doctors rows={data.doctors} />}
       {data?.days.length > 1 && (
         <Table title="Por dia" first="Dia" rows={data.days} name={r => new Date(`${r.day}T12:00`).toLocaleDateString('pt-PT')} />
       )}
     </section>
+  )
+}
+
+const DOCTOR_COLUMNS = [['attended', 'Atendidos'], ['per_day', 'Por dia'], ['avg_consult', 'Consulta média'], ['returns', 'Nova consulta'], ['referred', 'Encaminhados'], ['missed', 'Doentes que faltaram']]
+
+function Doctors({ rows }) {
+  const max = Math.max(1, ...rows.map(r => r.attended))
+  return (
+    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <h2 className="font-semibold text-gray-700 px-5 py-4">Por médico</h2>
+      {rows.length === 0 ? <Empty icon="🩺">Nenhum médico chamou doentes neste período.</Empty> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                <th className="text-left pl-5 pr-4 py-3">Médico</th>
+                {DOCTOR_COLUMNS.map(([k, l]) => <th key={k} className="text-right py-3 px-4 whitespace-nowrap">{l}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 tabular-nums text-gray-600">
+              {rows.map(r => (
+                <tr key={r.id} className="hover:bg-sky-50/60">
+                  <td className="pl-5 pr-4 py-3 font-semibold text-gray-800 whitespace-nowrap">
+                    {r.name}
+                    <span className="block h-1.5 mt-1.5 rounded-full bg-gray-100 overflow-hidden w-32"><span className="block h-full bg-emerald-500 rounded-full" style={{ width: `${(r.attended / max) * 100}%` }} /></span>
+                  </td>
+                  {DOCTOR_COLUMNS.map(([k]) => <td key={k} className="text-right px-4 whitespace-nowrap">{k === 'avg_consult' ? duration(r[k]) : r[k]}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   )
 }
 

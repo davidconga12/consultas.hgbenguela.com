@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Specialty;
 use App\Models\Ticket;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -24,8 +25,9 @@ class StatisticsController extends Controller
         abort_if($from->diffInDays($to) > 366, 422, 'Escolha um período até um ano.');
 
         $tickets = Ticket::whereDate('day', '>=', $from)->whereDate('day', '<=', $to)
-            ->get(['id', 'day', 'specialty_id', 'status', 'arrived_at', 'called_at', 'started_at', 'finished_at']);
+            ->get(['id', 'day', 'specialty_id', 'doctor_id', 'status', 'outcome', 'arrived_at', 'called_at', 'started_at', 'finished_at']);
         $names = Specialty::pluck('name', 'id');
+        $doctors = User::pluck('name', 'id');
 
         return response()->json([
             'from'        => $from->toDateString(),
@@ -34,6 +36,13 @@ class StatisticsController extends Controller
             'specialties' => $tickets->groupBy('specialty_id')
                 ->map(fn($g, $id) => ['id' => $id, 'name' => $names[$id] ?? '—'] + $this->summary($g))
                 ->sortBy('name')->values(),
+            // Quem chamou: atendidos, faltas às suas chamadas e como acabaram as consultas
+            'doctors'     => $tickets->whereNotNull('doctor_id')->groupBy('doctor_id')
+                ->map(fn($g, $id) => ['id' => $id, 'name' => $doctors[$id] ?? '—'] + $this->summary($g) + [
+                    'returns'  => $g->where('outcome', 'retorno')->count(),
+                    'referred' => $g->where('outcome', 'encaminhado')->count(),
+                    'per_day'  => round($g->where('status', 'concluido')->count() / max(1, $g->pluck('day')->map->toDateString()->unique()->count()), 1),
+                ])->sortBy('name')->values(),
             'days'        => $tickets->groupBy(fn($t) => $t->day->toDateString())
                 ->map(fn($g, $day) => ['day' => $day] + $this->summary($g))->sortBy('day')->values(),
         ]);

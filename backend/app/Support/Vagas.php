@@ -40,6 +40,26 @@ class Vagas
         return true;
     }
 
+    /**
+     * Vagas normais que vêm dos horários dos médicos: [specialty_id => [seg..dom]], a soma dos médicos activos.
+     * Só as especialidades com pelo menos um horário; as outras continuam com as vagas da especialidade.
+     */
+    public static function doctorWeeks(Collection $specialtyIds): array
+    {
+        $rows = \Illuminate\Support\Facades\DB::table('specialty_user')->join('users', 'users.id', '=', 'specialty_user.user_id')
+            ->whereIn('specialty_id', $specialtyIds)->whereNotNull('week')->where('users.active', true)->where('users.role', 'medico')
+            ->get(['specialty_id', 'week']);
+        $weeks = [];
+        foreach ($rows as $r) {
+            $week = json_decode($r->week, true) ?: [];
+            for ($i = 0; $i < 7; $i++) {
+                $weeks[$r->specialty_id][$i] = ($weeks[$r->specialty_id][$i] ?? 0) + (int) ($week[$i] ?? 0);
+            }
+        }
+
+        return $weeks;
+    }
+
     /** [specialty_id => ['2026-12-09' => [...]]] para todos os dias do intervalo. */
     public static function between(Collection $specialties, Carbon $from, Carbon $to): Collection
     {
@@ -50,13 +70,14 @@ class Vagas
         $taken = Ticket::whereIn('specialty_id', $ids)->whereDate('day', '>=', $from)->whereDate('day', '<=', $to)
             ->where('status', '!=', 'anulado')->where('source', '!=', 'encaminhado')->get(['day', 'specialty_id', 'source'])->groupBy($key);
         $percent = Online::settings()['online_percent'];
+        $doctors = self::doctorWeeks($ids);
 
-        return $specialties->mapWithKeys(function (Specialty $s) use ($from, $to, $special, $taken, $percent) {
+        return $specialties->mapWithKeys(function (Specialty $s) use ($from, $to, $special, $taken, $percent, $doctors) {
             $days = [];
             for ($d = $from->copy()->startOfDay(); $d->lte($to); $d->addDay()) {
                 $change = $special->get("{$s->id}|{$d->toDateString()}");
                 $used = $taken->get("{$s->id}|{$d->toDateString()}", collect());
-                $places = $change ? $change->places : (int) ($s->week[$d->dayOfWeekIso - 1] ?? 0);
+                $places = $change ? $change->places : (int) (($doctors[$s->id] ?? $s->week)[$d->dayOfWeekIso - 1] ?? 0);
                 $online = $s->online ? intdiv($places * $percent, 100) : 0;
                 $usedOnline = $used->where('source', 'online')->count();
                 $days[$d->toDateString()] = [

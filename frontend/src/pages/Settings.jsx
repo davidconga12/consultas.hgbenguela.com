@@ -16,7 +16,7 @@ export default function Settings() {
       <div className="grid xl:grid-cols-2 gap-5 items-start">
         <CrudCard title="Especialidades" api={specialtiesApi} item="especialidade" onChange={reloadSettings}
           blank={{ name: '', code: '', avg_minutes: 15, week: [30, 30, 30, 30, 30, 0, 0], online: true, active: true }}
-          describe={s => `Senhas ${s.code}-001 · ${s.avg_minutes} min por consulta · ${s.week.reduce((a, b) => a + b, 0)} vagas por semana${s.online ? '' : ' · sem senhas online'}`}
+          describe={s => `Senhas ${s.code}-001 · ${s.avg_minutes} min por consulta · ${(s.doctor_week ?? s.week).reduce((a, b) => a + b, 0)} vagas por semana${s.doctor_week ? ' (dos horários dos médicos)' : ''}${s.online ? '' : ' · sem senhas online'}`}
           fields={(form, set) => (
             <>
               <Field label="Nome"><input required maxLength={100} className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} /></Field>
@@ -39,6 +39,7 @@ export default function Settings() {
                   ))}
                 </div>
                 <p className="text-xs text-gray-500 mt-1">0 = não há consultas. Um dia diferente do normal muda-se em Vagas.</p>
+                {form.doctor_week && <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">Esta especialidade tem médicos com horário: as vagas vêm da soma deles ({form.doctor_week.join(', ')}). Estes números só contam se nenhum médico tiver horário.</p>}
               </fieldset>
               <label className="flex items-center gap-3 text-sm min-h-[44px]">
                 <input type="checkbox" className={checkbox} checked={form.online} onChange={e => set({ online: e.target.checked })} />

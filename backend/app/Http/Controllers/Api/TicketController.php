@@ -38,7 +38,7 @@ class TicketController extends Controller
                 ->where('doctor_id', $user->id)
                 ->when($user->office_id, fn($q) => $q->orWhere('office_id', $user->office_id))
                 ->orWhere(fn($q) => $q->where('status', 'espera')
-                    ->whereIn('specialty_id', $user->office?->specialties->pluck('id') ?? [])));
+                    ->whereIn('specialty_id', $user->callableSpecialtyIds())));
         }
 
         return response()->json($query->get()->map(fn(Ticket $t) => $t->present($user)));
@@ -141,8 +141,10 @@ class TicketController extends Controller
         $user = $request->user();
         $office = $user->office;
         abort_unless($office && $office->active, 422, 'Escolha primeiro o consultório onde está a trabalhar.');
-        $specialties = $office->specialties()->pluck('specialties.id');
-        abort_if($specialties->isEmpty(), 422, "{$office->name} ainda não tem especialidades. Peça ao administrador para as escolher nas Configurações.");
+        abort_if(! $office->specialties()->exists(), 422, "{$office->name} ainda não tem especialidades. Peça ao administrador para as escolher nas Configurações.");
+        $specialties = $user->callableSpecialtyIds();
+        abort_if($specialties->isEmpty(), 422, "O {$office->name} não atende nenhuma das suas especialidades ("
+            . $user->specialties()->orderBy('name')->pluck('name')->implode(', ') . '). Escolha outro consultório.');
 
         $ticket = DB::transaction(function () use ($user, $office, $specialties) {
             // Um toque duplo não pode chamar dois pacientes para o mesmo consultório

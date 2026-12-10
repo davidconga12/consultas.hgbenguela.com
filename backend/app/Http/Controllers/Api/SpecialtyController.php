@@ -13,7 +13,11 @@ class SpecialtyController extends Controller
 {
     public function index(): JsonResponse
     {
-        return response()->json(Specialty::orderBy('name')->get());
+        $specialties = Specialty::orderBy('name')->get();
+        $doctors = \App\Support\Vagas::doctorWeeks($specialties->pluck('id'));
+
+        // doctor_week: as vagas normais vêm dos horários dos médicos (null = das da especialidade)
+        return response()->json($specialties->map(fn(Specialty $s) => $s->toArray() + ['doctor_week' => $doctors[$s->id] ?? null]));
     }
 
     public function store(Request $request): JsonResponse
