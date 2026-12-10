@@ -170,6 +170,28 @@ class BookingTest extends TestCase
         $finish($this->thursday)->assertOk()->assertJsonPath('return.day', $this->thursday)->assertJsonPath('return.status', 'marcado');
     }
 
+    public function test_patient_finds_the_bookings_of_the_phone_elsewhere(): void
+    {
+        $mine = $this->book()->assertCreated()->json('token');
+        $this->as('recepcao');
+        $this->postJson('/api/v1/tickets', ['specialty_id' => $this->car->id, 'day' => $this->thursday, 'patient' => ['name' => 'Rui Costa', 'phone' => '+244 923 000 001']])->assertCreated();
+
+        $ask = fn(string $phone) => $this->postJson('/api/v1/online/find', ['phone' => $phone]);
+        $none = $ask('924999999')->assertCreated();
+        $this->assertNull($none->json('demo_code'));                   // nenhum SMS, mas a mesma resposta
+        $r = $ask('923 000 001')->assertCreated()->json();
+        $see = fn($code) => $this->postJson('/api/v1/online/find/confirm', ['request' => $r['request'], 'code' => $code]);
+        $list = $see($r['demo_code'])->assertOk()->assertJsonCount(2)->json();
+        $this->assertSame($mine, $list[0]['token']);
+        $this->assertStringNotContainsString('Silva', json_encode($list));
+        $see($r['demo_code'])->assertStatus(410);                      // o código só serve uma vez
+
+        // Um código de "ver" nunca tira senha
+        $r = $ask('923000001')->json();
+        $this->postJson('/api/v1/online/confirm', ['request' => $r['request'], 'code' => $r['demo_code']])->assertStatus(410);
+        $ask('923000001')->assertStatus(429);
+    }
+
     public function test_reminder_goes_once_the_day_before(): void
     {
         $this->book()->assertCreated();

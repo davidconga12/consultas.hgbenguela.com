@@ -27,6 +27,7 @@ import TestBi from './pages/TestBi'
 import TakeTicket from './pages/TakeTicket'
 import MyTicket from './pages/MyTicket'
 import Arrival from './pages/Arrival'
+import FindBookings from './pages/FindBookings'
 
 // Cada perfil abre só os seus ecrãs (o servidor confirma sempre)
 function Page({ path, children }) {
@@ -60,6 +61,7 @@ export default function App() {
                 <Route path="/tv"     element={<TvConnect />} />
                 {/* Pacientes: sem conta */}
                 <Route path="/senhas"        element={<TakeTicket />} />
+                <Route path="/minhas-marcacoes" element={<FindBookings />} />
                 <Route path="/senha/:token"  element={<MyTicket />} />
                 <Route path="/cheguei/:code" element={<Arrival />} />
 

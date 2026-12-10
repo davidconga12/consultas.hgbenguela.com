@@ -12,7 +12,7 @@ api.interceptors.request.use(config => {
 })
 
 // Ecrãs públicos: uma sessão expirada nunca pode tirar a TV do painel
-const PUBLIC = /^\/(login|painel|tv|senhas|senha\/.*|cheguei\/.*)$/
+const PUBLIC = /^\/(login|painel|tv|senhas|minhas-marcacoes|senha\/.*|cheguei\/.*)$/
 
 api.interceptors.response.use(
   res => res,
@@ -73,6 +73,8 @@ export const getOnlineTicket = token         => api.get(`/online/tickets/${token
 export const takeBooked      = token         => api.post(`/online/tickets/${token}/take`)
 export const arriveOnline    = (token, code) => api.post(`/online/tickets/${token}/arrive`, { code })
 export const cancelOnline    = token         => api.post(`/online/tickets/${token}/cancel`)
+export const findMine        = phone         => api.post('/online/find', { phone })
+export const confirmFind     = data          => api.post('/online/find/confirm', data)
 export const getArrivalCode  = ()            => api.get('/arrival-code')
 
 // BI: existe? de quem é? (AGT) · a recepção viu o documento

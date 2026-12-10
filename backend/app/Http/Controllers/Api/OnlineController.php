@@ -109,16 +109,74 @@ class OnlineController extends Controller
             + (Sms::simulated() ? ['demo_code' => $code] : []), 201);
     }
 
+    /**
+     * Ver as minhas marcações noutro telemóvel ou navegador: código por SMS para o número usado.
+     * A resposta é sempre a mesma, para ninguém saber se um número tem consultas no hospital.
+     */
+    public function findMine(Request $request): JsonResponse
+    {
+        abort_if((bool) ($off = Online::offReason()), 422, (string) $off);
+        $data = $request->validate(['phone' => 'required|string|max:20']);
+        $phone = Sms::phone($data['phone']);
+        abort_unless((bool) $phone, 422, 'Escreva um número de telemóvel angolano, por exemplo 923 000 000.');
+        abort_if(OnlineRequest::where('phone', $phone)->where('created_at', '>', now()->subHour())->count() >= self::CODES_PER_HOUR, 429,
+            'Já pediu vários códigos. Espere uma hora ou dirija-se à recepção.');
+
+        $code = (string) random_int(100000, 999999);
+        $pending = OnlineRequest::create([
+            'token' => Str::random(40), 'phone' => $phone, 'code_hash' => Hash::make($code),
+            'data' => ['find' => true], 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
+        ]);
+        $any = $this->mine($phone)->isNotEmpty();
+        if ($any) {
+            $host = parse_url((string) config('app.url'), PHP_URL_HOST);
+            abort_unless(Sms::send($phone, "HGB Consultas: o seu codigo e {$code}. Vale " . self::CODE_MINUTES . " minutos. Nao o diga a ninguem.\n\n@{$host} #{$code}", 'consulta'),
+                503, 'Não foi possível enviar o SMS. Tente mais tarde ou dirija-se à recepção.');
+        }
+
+        return response()->json(['request' => $pending->token, 'phone' => $phone] + (Sms::simulated() && $any ? ['demo_code' => $code] : []), 201);
+    }
+
+    public function showMine(Request $request): JsonResponse
+    {
+        $input = $request->validate(['request' => 'required|string|size:40', 'code' => 'required|string|max:10']);
+        $pending = $this->checkCode($input);
+        abort_unless(! empty($pending->data['find']), 410, 'O código já passou do prazo. Peça outro.');
+        // Só serve uma vez
+        abort_unless((bool) OnlineRequest::whereKey($pending->id)->where('expires_at', '>', now())->update(['expires_at' => now()]), 410, 'Este código já foi usado.');
+
+        return response()->json($this->mine($pending->phone)->map(fn(Ticket $t) => [
+            'token' => $t->token, 'number' => $t->number, 'day' => $t->day->toDateString(),
+            'specialty' => $t->specialty->name, 'status' => $t->status, 'name' => self::shortName($t->patient->name),
+        ])->values());
+    }
+
+    /** Marcações e senhas ainda por acontecer deste telemóvel (da internet, ou da ficha na recepção). */
+    private function mine(string $phone)
+    {
+        return Ticket::with(['specialty', 'patient'])->whereIn('status', Ticket::OPEN)->whereDate('day', '>=', today())
+            ->orderBy('day')->get()
+            ->filter(fn(Ticket $t) => $t->phone === $phone || Sms::phone($t->patient->phone) === $phone);
+    }
+
+    /** Código certo (conta a tentativa antes de verificar) e gasta-o. */
+    private function checkCode(array $input): OnlineRequest
+    {
+        $pending = OnlineRequest::where('token', $input['request'])->where('expires_at', '>', now())->first();
+        abort_unless((bool) $pending, 410, 'O código já passou do prazo. Peça outro.');
+        $counted = OnlineRequest::whereKey($pending->id)->where('attempts', '<', OnlineRequest::MAX_ATTEMPTS)->increment('attempts');
+        abort_unless((bool) $counted, 410, 'Código errado demasiadas vezes. Peça outro.');
+        abort_unless(Hash::check(trim($input['code']), $pending->code_hash), 422, 'O código não está certo. Veja o SMS e tente de novo.');
+
+        return $pending;
+    }
+
     /** 2.º passo: com o código certo, a senha é tirada. */
     public function confirm(Request $request): JsonResponse
     {
         $input = $request->validate(['request' => 'required|string|size:40', 'code' => 'required|string|max:10']);
-        $pending = OnlineRequest::where('token', $input['request'])->where('expires_at', '>', now())->first();
-        abort_unless((bool) $pending, 410, 'O código já passou do prazo. Peça outro.');
-        // Conta a tentativa antes de a verificar: pedidos em paralelo não dão tentativas a mais
-        $counted = OnlineRequest::whereKey($pending->id)->where('attempts', '<', OnlineRequest::MAX_ATTEMPTS)->increment('attempts');
-        abort_unless((bool) $counted, 410, 'Código errado demasiadas vezes. Peça outro.');
-        abort_unless(Hash::check(trim($input['code']), $pending->code_hash), 422, 'O código não está certo. Veja o SMS e tente de novo.');
+        $pending = $this->checkCode($input);
+        abort_if(! empty($pending->data['find']), 410, 'Este código serve só para ver as marcações.');
 
         [$ticket, $existing] = DB::transaction(function () use ($pending) {
             // Uma de cada vez: o último lugar nunca sai duas vezes, nem o mesmo telemóvel tira duas senhas

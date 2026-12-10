@@ -45,6 +45,8 @@ Route::prefix('v1')->group(function () {
     Route::get('online', [OnlineController::class, 'index'])->middleware('throttle:300,1,online-index');
     Route::post('online/request', [OnlineController::class, 'request'])->middleware('throttle:30,1,online-request');
     Route::post('online/confirm', [OnlineController::class, 'confirm'])->middleware('throttle:60,1,online-confirm');
+    Route::post('online/find', [OnlineController::class, 'findMine'])->middleware('throttle:30,1,online-find');
+    Route::post('online/find/confirm', [OnlineController::class, 'showMine'])->middleware('throttle:60,1,online-found');
     Route::get('online/tickets/{token}', [OnlineController::class, 'show'])->middleware('throttle:3000,1,online-show');
     Route::post('online/tickets/{token}/take', [OnlineController::class, 'take'])->middleware('throttle:60,1,online-take');
     Route::post('online/tickets/{token}/arrive', [OnlineController::class, 'arrive'])->middleware('throttle:120,1,online-arrive');

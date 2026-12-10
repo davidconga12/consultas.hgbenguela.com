@@ -39,7 +39,7 @@ function Tracking({ token }) {
     reload()
   }
 
-  if (missing) return <PublicShell><Message icon="🔎" title="Esta senha não existe" text="Verifique o endereço ou tire uma senha nova."><Again /></Message></PublicShell>
+  if (missing) return <PublicShell><Message icon="🔎" title="Esta senha não existe" text="Verifique o endereço ou tire uma senha nova."><Again /><Link to="/minhas-marcacoes" className="block mt-3 text-sky-700 font-semibold">Procurar as minhas marcações</Link></Message></PublicShell>
   if (!t) return <PublicShell><Card>{error ? <p className="text-center text-gray-600 py-8">Sem ligação. A tentar de novo…</p> : <Spinner />}</Card></PublicShell>
 
   const over = t.status === 'anulado' && !t.number ? ['✕', 'Consulta desmarcada', 'O lugar ficou livre para outra pessoa.']

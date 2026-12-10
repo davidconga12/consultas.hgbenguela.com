@@ -8,11 +8,9 @@ import PublicShell from '../components/PublicShell'
 import { Button, Card, Empty, ErrorBox, Field, Spinner, inputCls } from '../components/ui'
 import { parseBi } from '../utils/bi'
 import { PRIORITY_REASONS } from '../utils/triage'
+import { codeIn, pastedCode, useSmsCode } from '../utils/otp'
 import { longDay, shortDay, today } from '../utils/days'
 import { myTickets, rememberTicket } from '../utils/myTickets'
-
-/** O código dentro do que se colou: só os números, "123 456" ou o SMS inteiro. */
-const codeIn = text => text.match(/(?<!\d)\d{6}(?!\d)/)?.[0] ?? text.replace(/\D/g, '').slice(0, 6)
 
 const big = `${inputCls} !text-base !py-3`
 
@@ -35,15 +33,7 @@ export default function TakeTicket() {
   const free = s => s.days.find(d => d.places > 0)
   const go = patch => { setError(''); setForm(f => ({ ...f, ...patch })) }
 
-  // Android: lê o código do SMS sozinho (o iPhone sugere-o por cima do teclado)
-  useEffect(() => {
-    if (!pending || !('OTPCredential' in window)) return
-    const stop = new AbortController()
-    navigator.credentials.get({ otp: { transport: ['sms'] }, signal: stop.signal })
-      .then(otp => { if (otp?.code) setCode(codeIn(otp.code)) })
-      .catch(() => { /* recusou ou não suporta: escreve-se à mão */ })
-    return () => stop.abort()
-  }, [pending])
+  useSmsCode(!!pending, setCode)
 
   // Com os 6 números, confirma sozinho (uma vez por código: se estiver errado, espera que o corrijam)
   const tried = useRef('')
@@ -53,11 +43,9 @@ export default function TakeTicket() {
 
   async function paste() {
     setError('')
-    try {
-      const found = codeIn(await navigator.clipboard.readText())
-      if (found.length === 6) setCode(found)
-      else setError('Não há um código copiado. Copie-o do SMS e toque outra vez.')
-    } catch { setError('O telemóvel não deixou colar. Escreva o código.') }
+    const r = await pastedCode()
+    if (r.code) setCode(r.code)
+    else setError(r.error)
   }
 
   async function run(action) {
@@ -127,6 +115,7 @@ export default function TakeTicket() {
           </ul>
           {data.today_closed && <p className="text-sm text-gray-700 mt-4">{data.today_closed}</p>}
           <p className="text-sm text-gray-500 mt-4">Quando as senhas online acabam, ainda há senhas na recepção do hospital.</p>
+          <Link to="/minhas-marcacoes" className="flex items-center justify-center mt-4 min-h-[48px] rounded-xl border border-sky-200 text-sky-800 font-semibold">Já marcou? Ver a minha marcação</Link>
         </Card>
       )}
 
