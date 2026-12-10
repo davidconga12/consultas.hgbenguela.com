@@ -106,12 +106,12 @@ export default function Panel() {
       )}
 
       <main className="flex-1 flex min-h-0 p-5">
-        <section className="flex-1 min-w-0 flex flex-col min-h-0 pr-5">
-          {data && n === 0 ? <p className="text-2xl" style={{ color: SOFT }}>Sem especialidades em funcionamento.</p> : <Queue specialties={specialties} />}
-        </section>
-        <section className="flex flex-col flex-shrink-0" style={{ width: '34%' }}>
+        <section className="flex flex-col flex-shrink-0 pr-5" style={{ width: '34%' }}>
           <Calling call={calls[0]} />
           {calls.length > 1 && <Previous calls={calls.slice(1, 9)} />}
+        </section>
+        <section className="flex-1 min-w-0 flex flex-col min-h-0">
+          {data && n === 0 ? <p className="text-2xl" style={{ color: SOFT }}>Sem especialidades em funcionamento.</p> : <Queue specialties={specialties} />}
         </section>
 
       </main>
