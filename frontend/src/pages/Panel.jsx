@@ -20,8 +20,6 @@ const DIM = '#64748b'
 const LINE = '1px solid rgba(255,255,255,0.07)'
 const CARD = { background: 'linear-gradient(160deg,#161c2b 0%,#0f1420 100%)', border: LINE, boxShadow: '0 10px 30px rgba(0,0,0,0.35)' }
 // Transparências em hex de 8 dígitos (`${color}22`): as TVs antigas conhecem.
-// Escritas por extenso para o build as encontrar
-const COLUMNS = { 1: 'grid-cols-1', 2: 'grid-cols-2' }
 
 function enterFullscreen() {
   const el = document.documentElement
@@ -77,7 +75,6 @@ export default function Panel() {
   const specialties = data?.specialties ?? []
   const calls = data?.calls ?? []
   const n = specialties.length
-  const columns = n <= 1 ? 1 : 2   // no máximo duas colunas: os nomes cabem e lêem-se de longe
   const waiting = specialties.reduce((a, s) => a + s.waiting.length, 0)
   const inside = specialties.reduce((a, s) => a + s.in_office.length, 0)
 
@@ -109,15 +106,14 @@ export default function Panel() {
       )}
 
       <main className="flex-1 flex min-h-0 p-5">
-        <section className="flex flex-col flex-shrink-0 pr-5" style={{ width: '31%' }}>
+        <section className="flex-1 min-w-0 flex flex-col min-h-0 pr-5">
+          {data && n === 0 ? <p className="text-2xl" style={{ color: SOFT }}>Sem especialidades em funcionamento.</p> : <Queue specialties={specialties} />}
+        </section>
+        <section className="flex flex-col flex-shrink-0" style={{ width: '34%' }}>
           <Calling call={calls[0]} />
           {calls.length > 1 && <Previous calls={calls.slice(1, 9)} />}
         </section>
 
-        <section className={`flex-1 min-w-0 grid gap-5 overflow-hidden ${COLUMNS[columns]}`} style={{ gridAutoRows: 'minmax(0, 1fr)' }}>
-          {specialties.map(s => <Queue key={s.id} specialty={s} />)}
-          {data && n === 0 && <p className="text-2xl" style={{ color: SOFT }}>Sem especialidades em funcionamento.</p>}
-        </section>
       </main>
 
       <Hints />
@@ -175,16 +171,16 @@ function Previous({ calls }) {
   return (
     <div className="rounded-3xl mt-5 px-6 py-4 flex-1 min-h-0 overflow-hidden" style={CARD}>
       <h2 className="text-lg font-bold uppercase tracking-widest mb-1" style={{ color: DIM }}>Chamadas anteriores</h2>
-      <Heads />
+      <Heads senha={SMALL_SENHA} area={SMALL_AREA} />
       <ul>
         {calls.map(c => (
           <li key={c.id} className="flex items-center py-3" style={{ borderBottom: LINE }}>
-            <span className="flex items-center flex-shrink-0" style={{ width: SENHA_W }}>
+            <span className="flex items-center flex-shrink-0" style={{ width: SMALL_SENHA }}>
               <span className="w-3 h-3 rounded-full mr-3 flex-shrink-0" style={{ background: colorOf(c.specialty_id) }} />
               <span className="text-2xl font-black">{c.number}</span>
             </span>
             <span className="flex-1 min-w-0 truncate text-xl" style={{ color: '#cbd5e1' }}>{c.name || '—'}</span>
-            <span className="truncate text-xl font-semibold text-right ml-3 flex-shrink-0" style={{ width: AREA_W, color: '#e2e8f0' }}>{c.destination}</span>
+            <span className="truncate text-xl font-semibold text-right ml-3 flex-shrink-0" style={{ width: SMALL_AREA, color: '#e2e8f0' }}>{c.destination}</span>
           </li>
         ))}
       </ul>
@@ -192,59 +188,60 @@ function Previous({ calls }) {
   )
 }
 
-function Queue({ specialty: s }) {
+function Queue({ specialties }) {
   const scroll = useAutoScroll()
-  const color = colorOf(s.id)
+  const inside = specialties.flatMap(s => s.in_office.map(t => ({ ...t, specialty: s })))
+  const longest = Math.max(0, ...specialties.map(s => s.waiting.length))
+  const waiting = []
+  for (let k = 0; k < longest; k++) {
+    specialties.forEach(s => { if (s.waiting[k]) waiting.push({ ...s.waiting[k], specialty: s, next: k === 0 }) })
+  }
+  const triage = specialties.reduce((a, s) => a + s.in_triage, 0)
   return (
-    <div className="rounded-3xl flex flex-col min-h-0 overflow-hidden" style={CARD}>
-      <div className="h-1.5 flex-shrink-0" style={{ background: `linear-gradient(90deg, ${color}, ${color}55)` }} />
-      <div className="px-5 py-4 flex items-center justify-between flex-shrink-0" style={{ borderBottom: LINE }}>
-        <div className="flex items-center min-w-0">
-          <span className="text-lg font-black px-3 py-1 rounded-lg mr-3 flex-shrink-0" style={{ background: `${color}22`, color }}>{s.code}</span>
-          <div className="min-w-0">
-            <h2 className="text-2xl font-black truncate leading-tight">{s.name}</h2>
-            {s.in_triage > 0 && <p className="text-base" style={{ color: SOFT }}>{s.in_triage} na triagem</p>}
-          </div>
+    <div className="rounded-3xl flex flex-col flex-1 min-h-0 overflow-hidden" style={CARD}>
+      <div className="px-6 pt-4 flex-shrink-0">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold uppercase tracking-widest" style={{ color: DIM }}>Fila de espera</h2>
+          {triage > 0 && <p className="text-lg" style={{ color: SOFT }}>{triage} na triagem</p>}
         </div>
-        <div className="text-center flex-shrink-0 ml-4 px-4 py-1.5 rounded-2xl" style={{ background: 'rgba(255,255,255,0.05)' }}>
-          <span className="block text-3xl font-black leading-none" style={{ color }}>{s.waiting.length}</span>
-          <span className="text-sm" style={{ color: SOFT }}>em espera</span>
-        </div>
+        <Heads />
       </div>
-      <div className="px-5 flex-shrink-0"><Heads /></div>
-      {s.in_office.length > 0 && (
-        <ul className="px-5 py-1 flex-shrink-0" style={{ background: `${color}14`, borderBottom: LINE }}>
-          {s.in_office.map(t => (
-            <li key={t.id} className="py-1.5 flex items-center">
-              <span className="flex items-center flex-shrink-0" style={{ width: SENHA_W }}>
-                <span className="w-2.5 h-2.5 rounded-full mr-3 flex-shrink-0 animate-pulse" style={{ background: color }} />
-                <span className="text-2xl font-black">{t.number}</span>
-              </span>
-              <span className="flex-1 min-w-0 truncate text-2xl" style={{ color: '#e2e8f0' }}>{t.name || '—'}</span>
-              <span className="flex-shrink-0 ml-3 text-right" style={{ width: AREA_W }}>
-                <span className="inline-block max-w-full truncate text-lg font-bold px-3 py-0.5 rounded-lg" style={{ color, background: `${color}1f` }}>{t.office}</span>
-              </span>
-            </li>
-          ))}
+      {inside.length > 0 && (
+        <ul className="px-6 py-1 flex-shrink-0" style={{ background: 'rgba(52,211,153,0.08)', borderBottom: LINE }}>
+          {inside.map(t => {
+            const color = colorOf(t.specialty.id)
+            return (
+              <li key={t.id} className="py-2 flex items-center">
+                <span className="flex items-center flex-shrink-0" style={{ width: SENHA_W }}>
+                  <span className="w-3 h-3 rounded-full mr-3 flex-shrink-0 animate-pulse" style={{ background: color }} />
+                  <span className="text-3xl font-black">{t.number}</span>
+                </span>
+                <span className="flex-1 min-w-0 truncate text-3xl" style={{ color: '#e2e8f0' }}>{t.name || '—'}</span>
+                <span className="flex-shrink-0 ml-3 text-right" style={{ width: AREA_W }}>
+                  <span className="inline-block max-w-full truncate text-2xl font-bold px-3 py-0.5 rounded-lg" style={{ color, background: `${color}1f` }}>{t.office}</span>
+                </span>
+              </li>
+            )
+          })}
         </ul>
       )}
-      {s.waiting.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center px-5">
-          <p className="text-xl font-semibold" style={{ color: DIM }}>Ninguém em espera</p>
-        </div>
+      {waiting.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center"><p className="text-2xl font-semibold" style={{ color: DIM }}>Ninguém em espera</p></div>
       ) : (
-        <ul ref={scroll} className="px-5 py-2 overflow-hidden min-h-0 flex-1">
-          {s.waiting.map((t, i) => (
-            <li key={t.id} className="py-2.5 flex items-center" style={{ borderBottom: LINE }}>
-              <span className="flex items-center flex-shrink-0" style={{ width: SENHA_W }}>
-                <span className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-black mr-3 flex-shrink-0"
-                  style={i === 0 ? { background: color, color: '#06111c' } : { background: 'rgba(255,255,255,0.06)', color: SOFT }}>{i + 1}</span>
-                <span className="text-2xl font-bold">{t.number}</span>
-              </span>
-              <span className="text-2xl truncate min-w-0 flex-1" style={{ color: '#cbd5e1' }}>{t.name || '—'}</span>
-              <span className="text-lg font-semibold ml-3 flex-shrink-0 text-right truncate" style={{ width: AREA_W, color: i === 0 ? color : DIM }}>{i === 0 ? 'A seguir' : 'Em espera'}</span>
-            </li>
-          ))}
+        <ul ref={scroll} className="px-6 py-1 overflow-hidden min-h-0 flex-1">
+          {waiting.map(t => {
+            const color = colorOf(t.specialty.id)
+            return (
+              <li key={t.id} className="py-3 flex items-center" style={{ borderBottom: LINE }}>
+                <span className="flex items-center flex-shrink-0" style={{ width: SENHA_W }}>
+                  <span className="w-3 h-3 rounded-full mr-3 flex-shrink-0" style={{ background: color }} />
+                  <span className="text-3xl font-bold">{t.number}</span>
+                </span>
+                <span className="flex-1 min-w-0 truncate text-3xl" style={{ color: '#cbd5e1' }}>{t.name || '—'}</span>
+                <span className="flex-shrink-0 ml-3 text-right truncate text-2xl font-semibold" style={{ width: AREA_W, color }}>{t.specialty.name}</span>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>
@@ -252,15 +249,17 @@ function Queue({ specialty: s }) {
 }
 
 // Colunas das listas: Senha | Paciente | Área
-const SENHA_W = '11.5rem'
-const AREA_W = '11rem'
+const SENHA_W = '14rem'
+const AREA_W = '16rem'
+const SMALL_SENHA = '9.5rem'
+const SMALL_AREA = '10rem'
 
-function Heads() {
+function Heads({ senha = SENHA_W, area = AREA_W }) {
   return (
     <div className="flex items-center pt-2 pb-1 text-sm font-bold uppercase tracking-widest" style={{ color: DIM, borderBottom: LINE }}>
-      <span className="flex-shrink-0" style={{ width: SENHA_W }}>Senha</span>
+      <span className="flex-shrink-0" style={{ width: senha }}>Senha</span>
       <span className="flex-1 min-w-0">Paciente</span>
-      <span className="flex-shrink-0 text-right ml-3" style={{ width: AREA_W }}>Área</span>
+      <span className="flex-shrink-0 text-right ml-3" style={{ width: area }}>Área</span>
     </div>
   )
 }
