@@ -16,6 +16,7 @@ const DEFAULTS = {
   online_until: '12:00',
   online_days: 30,
   sms_reminder: true,
+  devices_only: false,
 }
 
 const ConfigContext = createContext(null)

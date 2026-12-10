@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BiController;
 use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DisplayController;
 use App\Http\Controllers\Api\KioskManifestController;
 use App\Http\Controllers\Api\OfficeController;
@@ -20,7 +21,9 @@ use Illuminate\Support\Facades\Route;
 
 // Limites por minuto: o 3.º valor dá a cada rota o seu contador. Sem ele o Laravel soma tudo
 // o que vem do mesmo endereço, e as TVs e os telemóveis na sala impediam a equipa de entrar.
-Route::prefix('v1')->group(function () {
+// "device": com "só aparelhos autorizados" ligado, só respondem aos aparelhos aprovados (menos o que o ecrã de bloqueio precisa)
+Route::prefix('v1')->middleware('device')->group(function () {
+    Route::get('device', [DeviceController::class, 'status'])->withoutMiddleware('device')->middleware('throttle:60,1,device-status');
 
     // ── Público ──
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -31,10 +34,10 @@ Route::prefix('v1')->group(function () {
     Route::post('auth/qr-login', [QrLoginController::class, 'create'])->middleware('throttle:20,1,qrlogin-create');
     Route::get('auth/qr-login/{code}', [QrLoginController::class, 'status'])->middleware('throttle:120,1,qrlogin-status');
 
-    Route::get('settings', [SettingController::class, 'index']);
+    Route::get('settings', [SettingController::class, 'index'])->withoutMiddleware('device');
     Route::get('specialties', [SpecialtyController::class, 'index']);
     Route::get('display', [DisplayController::class, 'index']);
-    Route::get('kiosk-manifest', [KioskManifestController::class, 'show']);
+    Route::get('kiosk-manifest', [KioskManifestController::class, 'show'])->withoutMiddleware('device');
     // Ligar uma TV por código QR (a TV pede o código e espera pela escolha)
     Route::post('tv-pairing', [TvPairingController::class, 'create'])->middleware('throttle:30,1,tvpairing-create');
     Route::get('tv-pairing/{code}', [TvPairingController::class, 'status'])->middleware('throttle:240,1,tvpairing-status');
@@ -107,6 +110,9 @@ Route::prefix('v1')->group(function () {
             Route::delete('settings/logo', [SettingController::class, 'removeLogo']);
             Route::apiResource('users', UserController::class)->except(['show']);
             Route::post('users/{user}/revoke-sessions', [UserController::class, 'revokeSessions']);
+            Route::get('devices', [DeviceController::class, 'index']);
+            Route::put('devices/{device}', [DeviceController::class, 'approve']);
+            Route::delete('devices/{device}', [DeviceController::class, 'destroy']);
         });
     });
 });

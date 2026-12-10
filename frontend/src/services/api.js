@@ -5,9 +5,22 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
 })
 
+// Identificador deste navegador, para "só aparelhos autorizados" (Configurações)
+function deviceId() {
+  let id = localStorage.getItem('vez_device')
+  if (!id) {
+    const bytes = new Uint8Array(24)
+    crypto.getRandomValues(bytes)
+    id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+    localStorage.setItem('vez_device', id)
+  }
+  return id
+}
+
 api.interceptors.request.use(config => {
   const token = localStorage.getItem('auth_token')
   if (token) config.headers.Authorization = `Bearer ${token}`
+  try { config.headers['X-Device'] = deviceId() } catch { /* sem localStorage: fica bloqueado se estiver ligado */ }
   return config
 })
 
@@ -17,6 +30,9 @@ const PUBLIC = /^\/(login|painel|tv|senhas|minhas-marcacoes|senha\/.*|cheguei\/.
 api.interceptors.response.use(
   res => res,
   err => {
+    if (err.response?.status === 403 && err.response.data?.code === 'device_blocked') {
+      window.dispatchEvent(new Event('device-blocked'))
+    }
     if (err.response?.status === 401) {
       localStorage.removeItem('auth_token')
       localStorage.removeItem('auth_user')
@@ -116,3 +132,11 @@ export const specialtiesApi = crud('/specialties')
 export const officesApi     = crud('/offices')
 export const usersApi       = crud('/users')
 export const revokeUserSessions = id => api.post(`/users/${id}/revoke-sessions`)
+
+// Aparelhos autorizados
+export const getDevice  = ()         => api.get('/device')
+export const devicesApi = {
+  list:    ()         => api.get('/devices'),
+  approve: (id, name) => api.put(`/devices/${id}`, { name }),
+  remove:  id         => api.delete(`/devices/${id}`),
+}

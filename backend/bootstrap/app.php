@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'active' => \App\Http\Middleware\EnsureUserIsActive::class,
             'admin'  => \App\Http\Middleware\EnsureUserIsAdmin::class,
             'role'   => \App\Http\Middleware\EnsureUserHasRole::class,
+            'device' => \App\Http\Middleware\EnsureDeviceAllowed::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

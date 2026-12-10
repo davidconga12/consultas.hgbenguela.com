@@ -27,6 +27,7 @@ import TestBi from './pages/TestBi'
 import TakeTicket from './pages/TakeTicket'
 import MyTicket from './pages/MyTicket'
 import Arrival from './pages/Arrival'
+import DeviceGate from './components/DeviceGate'
 import FindBookings from './pages/FindBookings'
 
 // Cada perfil abre só os seus ecrãs (o servidor confirma sempre)
@@ -52,6 +53,7 @@ export default function App() {
       <ConfigProvider>
         <ToastProvider>
           <ConfirmProvider>
+            <DeviceGate>
             <BrowserRouter>
               {/* Tablets do quiosque: teclado do próprio sistema em vez do do Android */}
               <KioskKeyboard />
@@ -84,6 +86,7 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>
+            </DeviceGate>
           </ConfirmProvider>
         </ToastProvider>
       </ConfigProvider>

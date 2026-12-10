@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Call;
+use App\Models\Device;
 use App\Models\Setting;
 use App\Models\Ticket;
 use App\Support\Online;
@@ -25,6 +26,7 @@ class SettingController extends Controller
             'panel_name_mode'      => Setting::get('panel_name_mode', 'short'),
             'panel_notice'         => Setting::get('panel_notice', ''),
             'triage_required'      => Ticket::triageRequired(),
+            'devices_only'         => Device::locked(),
         ] + Online::settings());
     }
 
@@ -44,8 +46,15 @@ class SettingController extends Controller
             'online_days'          => 'sometimes|integer|between:0,' . Ticket::BOOKING_DAYS,
             'sms_reminder'         => 'sometimes|boolean',
             'online_until'         => 'sometimes|date_format:H:i|after:online_from',
+            'devices_only'         => 'sometimes|boolean',
         ], ['online_until.after' => 'A hora de fecho das senhas online tem de ser depois da abertura.']);
-        foreach (['triage_required', 'online_enabled', 'sms_reminder'] as $key) {
+        if (! empty($data['devices_only']) && ! Device::locked()) {
+            // Quem liga fica logo autorizado, para não se fechar fora
+            $device = Device::findOrRequest($request);
+            abort_unless($device, 422, 'Não foi possível reconhecer este navegador. Actualize a página e tente de novo.');
+            $device->update(['approved_at' => $device->approved_at ?? now(), 'name' => $device->name ?? 'Computador do administrador', 'last_seen_at' => now()]);
+        }
+        foreach (['triage_required', 'online_enabled', 'sms_reminder', 'devices_only'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = $data[$key] ? '1' : '0';
             }
