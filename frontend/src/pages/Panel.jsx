@@ -106,7 +106,7 @@ export default function Panel() {
       )}
 
       <main className="flex-1 flex min-h-0 p-5">
-        <section className="flex flex-col flex-shrink-0 pr-5" style={{ width: '34%' }}>
+        <section className="flex flex-col flex-shrink-0 pr-5" style={{ width: '52%' }}>
           <Calling call={calls[0]} />
           {calls.length > 1 && <Previous calls={calls.slice(1, 9)} />}
         </section>
@@ -249,8 +249,8 @@ function Queue({ specialties }) {
 }
 
 // Colunas das listas: Senha | Paciente | Área
-const SENHA_W = '14rem'
-const AREA_W = '16rem'
+const SENHA_W = '12rem'
+const AREA_W = '13rem'
 const SMALL_SENHA = '9.5rem'
 const SMALL_AREA = '10rem'
 
